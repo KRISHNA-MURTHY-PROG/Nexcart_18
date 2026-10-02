@@ -64,3 +64,6 @@ Thumbs.db
 ~$*
 *.tmp.js
 check_diag_tmp.js
+
+# Vercel CLI link
+.vercel
