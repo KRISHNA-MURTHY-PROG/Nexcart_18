@@ -84,7 +84,9 @@ export async function PATCH(
     order.isCOD &&
     !order.codCollectedAt;
 
-  const updated = await db.order.update({
+  const isNowDelivered = deliveryStatus === "DELIVERED" && order.deliveryStatus !== "DELIVERED";
+
+  let updated = await db.order.update({
     where: { id: params.id },
     data: {
       ...(deliveryMethod  && { deliveryMethod }),
@@ -94,11 +96,20 @@ export async function PATCH(
       ...(estimatedDelivery && { estimatedDelivery: new Date(estimatedDelivery) }),
       ...(estimatedArrival  && { estimatedArrival: new Date(estimatedArrival) }),
       ...(codOtp            && { codOtp }),
-      ...(markCodCollected  && { codCollectedAt: new Date(), codOtp: null }),
+      // Return window is measured from the real delivery time.
+      ...(isNowDelivered    && { deliveredAt: new Date() }),
     },
   });
 
-  // Credit seller wallet when seller marks COD as DELIVERED and cash not already tracked
+  // Credit seller wallet when seller marks COD as DELIVERED and cash not already tracked.
+  //
+  // The check above read `codCollectedAt` BEFORE this point, so two concurrent
+  // requests (this seller override racing the delivery agent's OTP confirm, or
+  // a double-click) could both see it empty. The conditional updateMany below
+  // is the real guard: only ONE request can flip codCollectedAt from null, and
+  // only that request credits the wallet — in the same transaction, so the
+  // claim and the credit either both happen or neither does.
+  const creditedSellerIds: string[] = [];
   if (markCodCollected) {
     const sellerAmounts = new Map<string, number>();
     const sellerCommission = new Map<string, number>();
@@ -118,12 +129,22 @@ export async function PATCH(
         Math.round(((sellerCommission.get(item.sellerId) ?? 0) + commission) * 100) / 100
       );
     }
-    for (const [sellerId, amount] of sellerAmounts) {
-      const commission = sellerCommission.get(sellerId) ?? 0;
-      db.seller
-        .update({ where: { id: sellerId }, data: { walletBalance: { increment: amount } } })
-        .then(() =>
-          db.sellerTransaction.create({
+
+    try {
+      await db.$transaction(async (tx) => {
+        const claim = await tx.order.updateMany({
+          where: { id: order.id, codCollectedAt: null },
+          data: { codCollectedAt: new Date(), codOtp: null },
+        });
+        if (claim.count === 0) return; // someone else already collected & credited
+
+        for (const [sellerId, amount] of sellerAmounts) {
+          const commission = sellerCommission.get(sellerId) ?? 0;
+          await tx.seller.update({
+            where: { id: sellerId },
+            data: { walletBalance: { increment: amount } },
+          });
+          await tx.sellerTransaction.create({
             data: {
               sellerId,
               type: "ORDER_CREDIT",
@@ -131,12 +152,20 @@ export async function PATCH(
               description: `COD collected for Order #${order.orderId.slice(-8).toUpperCase()}${commission > 0 ? ` (₹${commission.toFixed(2)} platform commission deducted)` : ""}`,
               orderId: order.id,
             },
-          })
-        )
-        .then(() => {
-          return maybePromptBankDetails(sellerId);
-        })
-        .catch((e) => console.error("[COD wallet credit]", e));
+          });
+          creditedSellerIds.push(sellerId);
+        }
+      });
+    } catch (e) {
+      console.error("[COD wallet credit]", e);
+      creditedSellerIds.length = 0;
+    }
+
+    // Re-read so the response reflects codCollectedAt.
+    updated = (await db.order.findUnique({ where: { id: order.id } })) ?? updated;
+
+    for (const sellerId of creditedSellerIds) {
+      void maybePromptBankDetails(sellerId);
     }
   }
 

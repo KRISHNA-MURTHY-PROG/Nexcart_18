@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getVerifiedUid } from "@/lib/auth";
 import { createNotification } from "@/lib/notifications";
+import { getRazorpay, isRazorpayConfigured } from "@/lib/razorpay";
 
 const RETURN_SHIPPING_COST = 70;
 
@@ -66,7 +67,7 @@ export async function POST(
 
     if (
       requiresRazorpayRefund &&
-      (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET)
+      !isRazorpayConfigured()
     ) {
       return NextResponse.json(
         {
@@ -105,14 +106,7 @@ export async function POST(
 
     if (requiresRazorpayRefund && razorpayPaymentId) {
       try {
-        const { default: Razorpay } = await import("razorpay");
-
-        const razorpay = new Razorpay({
-          key_id: process.env.RAZORPAY_KEY_ID!,
-          key_secret: process.env.RAZORPAY_KEY_SECRET!,
-        });
-
-        const refund = await razorpay.payments.refund(razorpayPaymentId, {
+        const refund = await getRazorpay().payments.refund(razorpayPaymentId, {
           amount: Math.round(refundAmount * 100),
           notes: { returnId: returnRequest.returnId },
         });
@@ -135,6 +129,20 @@ export async function POST(
           { status: 502 }
         );
       }
+
+      // The money has now left via Razorpay. Record the refund ID straight
+      // away, on its own, so it is never lost if the stock/wallet transaction
+      // below fails. (Deliberately outside the try/catch above: a DB error
+      // here must NOT revert the return to APPROVED, or a retry would refund
+      // the customer a second time.)
+      try {
+        await db.return.update({ where: { id }, data: { razorpayRefundId } });
+      } catch (saveErr) {
+        console.error(
+          `[confirm-return] Refund ${razorpayRefundId} issued but could not be saved on return ${id}:`,
+          saveErr
+        );
+      }
     }
 
     const orderItem = await db.orderItem.findUnique({
@@ -147,13 +155,6 @@ export async function POST(
     });
 
     await db.$transaction(async (tx) => {
-      if (razorpayRefundId) {
-        await tx.return.update({
-          where: { id },
-          data: { razorpayRefundId },
-        });
-      }
-
       if (orderItem) {
         await tx.product.update({
           where: { id: orderItem.productId },

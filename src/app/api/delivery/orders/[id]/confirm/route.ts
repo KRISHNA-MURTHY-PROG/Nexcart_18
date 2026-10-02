@@ -105,16 +105,29 @@ export async function POST(
     }
 
     // Atomically: mark delivered + credit COD wallet (only if isCOD)
+    //
+    // The `codCollectedAt` check above ran BEFORE this transaction, so it can't
+    // stop a concurrent request (e.g. the seller marking the order delivered
+    // at the same moment) from also passing it. This conditional update is
+    // the real guard: only one request can claim the order, and only the one
+    // that claims it credits the wallet.
+    let claimed = true;
     await db.$transaction(async (tx) => {
-      await tx.order.update({
-        where: { id: order.id },
+      const now = new Date();
+      const claim = await tx.order.updateMany({
+        where: { id: order.id, codCollectedAt: null, deliveryStatus: "OUT_FOR_DELIVERY" },
         data: {
           status: "DELIVERED",
           deliveryStatus: "DELIVERED",
-          codCollectedAt: new Date(),
+          codCollectedAt: now,
+          deliveredAt: now,
           codOtp: null,
         },
       });
+      if (claim.count === 0) {
+        claimed = false;
+        return;
+      }
 
       if (order.isCOD) {
         for (const [sellerId, amount] of sellerAmounts) {
@@ -135,6 +148,13 @@ export async function POST(
         }
       }
     });
+
+    if (!claimed) {
+      return NextResponse.json(
+        { error: "This order has already been confirmed as delivered" },
+        { status: 409 }
+      );
+    }
 
     // First-sale bank-details nudge — fire-and-forget, after wallet credit committed
     if (order.isCOD) {

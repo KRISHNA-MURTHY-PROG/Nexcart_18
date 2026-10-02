@@ -70,7 +70,7 @@ function ProductJsonLd({ product, baseUrl }: {
     brand: { "@type": "Brand", name: product.seller.storeName },
     offers: {
       "@type": "Offer",
-      price: (product.price / 100).toFixed(2), priceCurrency: "INR",
+      price: product.price.toFixed(2), priceCurrency: "INR", // stored in rupees, not paise
       availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
     },
   };

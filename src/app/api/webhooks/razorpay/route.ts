@@ -67,8 +67,11 @@ export async function POST(req: NextRequest) {
         // Also confirm the order
         const dbPayment = await db.payment.findFirst({ where: { razorpayOrderId: payment.order_id } });
         if (dbPayment?.orderId) {
-          await db.order.update({
-            where: { id: dbPayment.orderId },
+          // Only move a still-PENDING order forward. Webhooks can arrive late
+          // or be retried; never reset an order that has already progressed
+          // (PROCESSING/SHIPPED/DELIVERED) back to CONFIRMED.
+          await db.order.updateMany({
+            where: { id: dbPayment.orderId, status: "PENDING" },
             data: { status: "CONFIRMED" },
           });
 

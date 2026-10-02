@@ -7,7 +7,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ShoppingCart, Heart, Search, Menu, Package, LayoutDashboard,
-  Shield, X, Home, Tag,
+  X, Home, Tag,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useCartStore, useUIStore } from "@/lib/store";
@@ -19,16 +19,16 @@ import { Badge } from "@/components/ui/badge";
 
 export function MobileMenu() {
   const [open, setOpen] = useState(false);
-  const { user } = useAuthContext();
-  const role = (user as unknown as { publicMetadata?: { role?: string } })?.publicMetadata?.role;
+  // Role comes from AuthContext (backed by the DB), not the Firebase user
+  // object — Firebase users have no `publicMetadata` (that was a Clerk API).
+  const { user, isSeller } = useAuthContext();
   const pathname = usePathname();
 
   const navItems = [
     { href: "/", label: "Home", icon: Home },
     { href: "/search", label: "Products", icon: Package },
     { href: "/search?type=sellers", label: "Sellers", icon: Tag },
-    ...(role === "SELLER" ? [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] : []),
-    ...(role === "ADMIN" ? [{ href: "/admin", label: "Admin", icon: Shield }] : []),
+    ...(isSeller ? [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] : []),
   ];
 
   return (

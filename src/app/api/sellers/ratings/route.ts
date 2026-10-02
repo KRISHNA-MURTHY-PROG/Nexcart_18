@@ -54,6 +54,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // The seller being rated must actually have items in this order —
+    // otherwise any delivered order could be used to rate any seller.
+    const sellerInOrder = await db.orderItem.findFirst({
+      where: { orderId, sellerId },
+      select: { id: true },
+    });
+    if (!sellerInOrder) {
+      return NextResponse.json(
+        { error: 'This seller is not part of this order' },
+        { status: 400 }
+      );
+    }
+
     // Check if already rated
     const existingRating = await db.sellerRating.findFirst({
       where: { sellerId, orderId, userId: dbUser.id },

@@ -25,8 +25,8 @@ export async function runSync(): Promise<{ ok: boolean; message: string }> {
 
   try {
     await syncCategories(sourceDb, catalogDb);
-    await syncSellers(sourceDb, catalogDb);
-    const syncedProductIds = await syncProducts(sourceDb, catalogDb);
+    const approvedSellerIds = await syncSellers(sourceDb, catalogDb);
+    const syncedProductIds = await syncProducts(sourceDb, catalogDb, approvedSellerIds);
     await syncVariants(sourceDb, catalogDb, syncedProductIds);
     await syncReviews(sourceDb, catalogDb, syncedProductIds);
     await syncStoreCollections(sourceDb, catalogDb);
@@ -54,7 +54,7 @@ async function syncCategories(sourceDb: PrismaClient, catalogDb: PrismaClient) {
   console.log(`[sync] categories: ${rows.length}`);
 }
 
-async function syncSellers(sourceDb: PrismaClient, catalogDb: PrismaClient) {
+async function syncSellers(sourceDb: PrismaClient, catalogDb: PrismaClient): Promise<Set<string>> {
   const rows = await sourceDb.$queryRaw<any[]>`
     SELECT id, "sellerId", "storeName", "storeHandle", description, logo, banner, status, rating,
            "totalRatings", "totalReviews", "totalOrders", "isVerified", "isLocalStore",
@@ -70,7 +70,17 @@ async function syncSellers(sourceDb: PrismaClient, catalogDb: PrismaClient) {
       update: { ...s, id: undefined, updatedAt: new Date() },
     });
   }
-  console.log(`[sync] sellers: ${rows.length}`);
+  const approvedIds = rows.map((s) => s.id as string);
+
+  // Retract: a seller suspended/rejected in the main app must disappear from
+  // the catalog too. Storefront pages only show status === "APPROVED", so
+  // flipping the status is enough (and keeps FK rows intact).
+  const retracted = await catalogDb.seller.updateMany({
+    where: { id: { notIn: approvedIds }, status: "APPROVED" },
+    data: { status: "SUSPENDED", updatedAt: new Date() },
+  });
+  console.log(`[sync] sellers: ${rows.length} (retracted ${retracted.count})`);
+  return new Set(approvedIds);
 }
 
 /**
@@ -79,7 +89,8 @@ async function syncSellers(sourceDb: PrismaClient, catalogDb: PrismaClient) {
  */
 async function syncProducts(
   sourceDb: PrismaClient,
-  catalogDb: PrismaClient
+  catalogDb: PrismaClient,
+  approvedSellerIds: Set<string>
 ): Promise<string[]> {
   const rows = await sourceDb.$queryRaw<any[]>`
     SELECT id, "productId", "sellerId", "categoryId", name, description, "deliveryInfo",
@@ -90,13 +101,11 @@ async function syncProducts(
     WHERE "isActive" = true
   `;
 
-  const existingSellerIds = new Set(
-    (await catalogDb.seller.findMany({ select: { id: true } })).map((s) => s.id)
-  );
-
   const syncedIds: string[] = [];
   for (const p of rows) {
-    if (!existingSellerIds.has(p.sellerId)) continue; // skip orphaned products
+    // Only products of currently-APPROVED sellers (not merely sellers that
+    // still exist in the catalog DB from an earlier run).
+    if (!approvedSellerIds.has(p.sellerId)) continue;
     await catalogDb.product.upsert({
       where: { id: p.id },
       create: p,
@@ -104,7 +113,14 @@ async function syncProducts(
     });
     syncedIds.push(p.id as string);
   }
-  console.log(`[sync] products: ${syncedIds.length}/${rows.length}`);
+  // Retract: products deactivated in the main app, or belonging to a seller
+  // who is no longer approved, are hidden (every catalog page filters on
+  // isActive: true).
+  const retracted = await catalogDb.product.updateMany({
+    where: { id: { notIn: syncedIds }, isActive: true },
+    data: { isActive: false },
+  });
+  console.log(`[sync] products: ${syncedIds.length}/${rows.length} (retracted ${retracted.count})`);
   return syncedIds; // ← only synced IDs, prevents FK violations downstream
 }
 
@@ -162,7 +178,7 @@ async function syncStoreCollections(
   catalogDb: PrismaClient
 ) {
   const sellerIds = (
-    await catalogDb.seller.findMany({ select: { id: true } })
+    await catalogDb.seller.findMany({ where: { status: "APPROVED" }, select: { id: true } })
   ).map((s) => s.id);
   if (sellerIds.length === 0) return;
 

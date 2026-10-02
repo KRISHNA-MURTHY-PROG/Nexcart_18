@@ -122,6 +122,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = async () => {
+    // Unregister this device's push token WHILE still signed in — once
+    // signOut() runs, the request can no longer be authenticated and the
+    // token would stay attached to this account (so a shared device would
+    // keep receiving the previous user's notifications).
+    try {
+      const fcmToken = typeof window !== "undefined" ? sessionStorage.getItem("nxc-fcm-token") : null;
+      if (fcmToken && auth.currentUser) {
+        const idToken = await auth.currentUser.getIdToken();
+        await fetch("/api/fcm-token", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
+          body: JSON.stringify({ token: fcmToken }),
+        });
+      }
+    } catch {
+      /* best-effort — never block logout */
+    }
     await signOut(auth);
     setUser(null);
     setSeller(null);

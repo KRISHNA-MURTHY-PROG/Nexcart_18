@@ -29,7 +29,7 @@ export default async function ProductPage({ params }: { params: { id: string } }
   const images = product.images?.length ? product.images : ["https://placehold.co/500x500?text=No+Image"];
   const hasDiscount = product.comparePrice && product.comparePrice > product.price;
   // Buying happens on the main app — this catalog app is browse-only.
-  const buyUrl = `${MAIN_APP_URL}/products/${product.productId}`;
+  const buyUrl = `${MAIN_APP_URL}/product/${product.productId}`;
 
   return (
     <div className="grid md:grid-cols-2 gap-8">

@@ -59,6 +59,15 @@ export default function CheckoutPage() {
 
   const { items, getTotalPrice, clearCart } = useCartStore();
 
+  // Every checkout API call (address, order, payment) is authenticated
+  // server-side via getVerifiedUid(), which only reads the Authorization
+  // header. Without it these calls all return 401 and checkout can't finish.
+  const authJsonHeaders = async (): Promise<Record<string, string>> => {
+    if (!user) throw new Error("Please sign in to continue");
+    const token = await user.getIdToken();
+    return { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+  };
+
   useEffect(() => {
     if (!authLoading && !user) router.replace("/sign-in");
   }, [user, authLoading, router]);
@@ -136,7 +145,7 @@ export default function CheckoutPage() {
     try {
       const orderRes = await fetch("/api/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({
           items: items.map((i) => ({ productId: i.productId, variantId: i.variantId, quantity: i.quantity })),
           isPickup: true,
@@ -157,7 +166,7 @@ export default function CheckoutPage() {
       // Online payment via Razorpay
       const payRes = await fetch("/api/payments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({ orderId: orderData.id, amount: orderData.totalAmount }),
       });
       const payData = await payRes.json();
@@ -173,7 +182,7 @@ export default function CheckoutPage() {
         handler: async (response) => {
           const verRes = await fetch("/api/payments", {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: await authJsonHeaders(),
             body: JSON.stringify({
               razorpayOrderId: response.razorpay_order_id,
               razorpayPaymentId: response.razorpay_payment_id,
@@ -211,7 +220,7 @@ export default function CheckoutPage() {
       // Save address
       const addrRes = await fetch("/api/addresses", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authJsonHeaders(),
         body: JSON.stringify(address),
       });
       const addrData = await addrRes.json();
@@ -220,7 +229,7 @@ export default function CheckoutPage() {
       // Create order
       const orderRes = await fetch("/api/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({
           items: items.map((i) => ({ productId: i.productId, variantId: i.variantId, quantity: i.quantity })),
           addressId: addrData.id,
@@ -242,7 +251,7 @@ export default function CheckoutPage() {
       // Online — open Razorpay
       const payRes = await fetch("/api/payments", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({ orderId: orderData.id, amount: orderData.totalAmount }),
       });
       const payData = await payRes.json();
@@ -258,7 +267,7 @@ export default function CheckoutPage() {
         handler: async (response) => {
           const verRes = await fetch("/api/payments", {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: await authJsonHeaders(),
             body: JSON.stringify({
               razorpayOrderId: response.razorpay_order_id,
               razorpayPaymentId: response.razorpay_payment_id,

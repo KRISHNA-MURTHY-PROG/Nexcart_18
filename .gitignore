@@ -59,3 +59,8 @@ Thumbs.db
 # cache
 .eslintcache
 .cache
+
+# Office lock files / scratch scripts
+~$*
+*.tmp.js
+check_diag_tmp.js

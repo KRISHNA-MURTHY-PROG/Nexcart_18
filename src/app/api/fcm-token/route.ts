@@ -47,7 +47,10 @@ export async function DELETE(req: NextRequest) {
     const { token } = body as { token?: string };
     if (!token) return NextResponse.json({ error: "token is required" }, { status: 400 });
 
-    await fcmDb.fcmToken.deleteMany({ where: { token } }).catch(() => {});
+    // Only the token's owner can remove it.
+    await fcmDb.fcmToken
+      .deleteMany({ where: { token, user: { firebaseUid } } })
+      .catch(() => {});
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("[DELETE /api/fcm-token]", err);
