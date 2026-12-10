@@ -1,0 +1,24 @@
+name: Apply store-website patch
+on:
+  push:
+    branches: [apply-store-website]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch onto main as branch store-website
+        run: |
+          if [ ! -f store-website.patch ]; then echo "No patch yet"; exit 0; fi
+          cp store-website.patch /tmp/store-website.patch
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout -b store-website origin/main
+          git apply --ignore-whitespace --whitespace=nowarn /tmp/store-website.patch
+          git add -A
+          git commit -m "Add per-seller store websites with industry templates and a Website editor" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+          git push origin store-website
