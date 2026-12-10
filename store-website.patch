@@ -1,0 +1,2881 @@
+diff --git a/prisma/migrations/20260910_090000_add_seller_site_template/migration.sql b/prisma/migrations/20260910_090000_add_seller_site_template/migration.sql
+new file mode 100644
+index 0000000..c5e61b9
+--- /dev/null
++++ b/prisma/migrations/20260910_090000_add_seller_site_template/migration.sql
+@@ -0,0 +1,15 @@
++-- Website customisation for the seller's public store.
++--
++--   siteTemplate : template id (src/lib/site-templates.ts). NULL = use the
++--                  default template of the seller's business type.
++--   businessType : what the seller sells (src/lib/site-industries.ts:
++--                  fashion | food | electronics | jewellery | beauty | home |
++--                  general). NULL = "general", which renders exactly like the
++--                  store did before these columns existed.
++--   siteConfig   : JSON of the seller's overrides (hero text, sections,
++--                  FAQ, social links, ...) — src/lib/site-config.ts.
++--
++-- All nullable, so no existing store changes until its seller opts in.
++ALTER TABLE "Seller" ADD COLUMN "siteTemplate" TEXT;
++ALTER TABLE "Seller" ADD COLUMN "businessType" TEXT;
++ALTER TABLE "Seller" ADD COLUMN "siteConfig" JSONB;
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 3da5334..d4e14ec 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -208,6 +208,9 @@ model Seller {
+   // colour, computed at render time; a value here (same hex/gradient format
+   // as storeColor) renders as-is, full strength, instead of that auto tint.
+   productBgColor       String?
++  siteTemplate         String?
++  businessType         String?
++  siteConfig           Json?
+   storePaused          Boolean  @default(false)
+   storePausedMsg       String?
+   collections          StoreCollection[]
+diff --git a/src/app/(seller)/dashboard/settings/page.tsx b/src/app/(seller)/dashboard/settings/page.tsx
+index 097190c..dcb2e33 100644
+--- a/src/app/(seller)/dashboard/settings/page.tsx
++++ b/src/app/(seller)/dashboard/settings/page.tsx
+@@ -650,6 +650,21 @@ export default function SellerSettingsPage() {
+             </Button>
+           </form>
+ 
++          {/* ── Website ── */}
++          <div className="mt-6 max-w-3xl rounded-xl border border-border/50 p-5 flex flex-wrap items-center justify-between gap-3">
++            <div>
++              <h2 className="font-medium flex items-center gap-2">
++                <LayoutGrid className="h-4 w-4" /> Your website
++              </h2>
++              <p className="text-xs text-muted-foreground mt-1">
++                Choose your business type and website template, and customise the text, sections, FAQ and social links.
++              </p>
++            </div>
++            <Link href="/dashboard/website" className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted">
++              Customise website
++            </Link>
++          </div>
++
+           {/* ── Page Colour ── */}
+           <div className="mt-6 max-w-3xl rounded-xl border border-border/50 p-5 space-y-6">
+             <div>
+diff --git a/src/app/(seller)/dashboard/website/page.tsx b/src/app/(seller)/dashboard/website/page.tsx
+new file mode 100644
+index 0000000..5893e55
+--- /dev/null
++++ b/src/app/(seller)/dashboard/website/page.tsx
+@@ -0,0 +1,7 @@
++import { WebsiteEditor } from "@/components/seller/WebsiteEditor";
++
++export const metadata = { title: "Your website" };
++
++export default function WebsitePage() {
++  return <WebsiteEditor />;
++}
+diff --git a/src/app/[handle]/about/page.tsx b/src/app/[handle]/about/page.tsx
+new file mode 100644
+index 0000000..487f140
+--- /dev/null
++++ b/src/app/[handle]/about/page.tsx
+@@ -0,0 +1,22 @@
++import type { Metadata } from "next";
++import { buildStoreMetadata } from "@/lib/store-view";
++import { loadSite, sellerIdForHandle } from "@/lib/store-site";
++import { StoreSiteAbout } from "@/components/store-site/pages";
++
++export const revalidate = 60;
++
++interface Props {
++  params: { handle: string };
++
++}
++
++export async function generateMetadata({ params }: Props): Promise<Metadata> {
++  const sellerId = await sellerIdForHandle(params.handle, "/about");
++  return buildStoreMetadata(sellerId);
++}
++
++export default async function Page({ params }: Props) {
++  const sellerId = await sellerIdForHandle(params.handle, "/about");
++  const site = await loadSite(sellerId);
++  return <StoreSiteAbout site={site} />;
++}
+diff --git a/src/app/[handle]/contact/page.tsx b/src/app/[handle]/contact/page.tsx
+new file mode 100644
+index 0000000..9a47590
+--- /dev/null
++++ b/src/app/[handle]/contact/page.tsx
+@@ -0,0 +1,22 @@
++import type { Metadata } from "next";
++import { buildStoreMetadata } from "@/lib/store-view";
++import { loadSite, sellerIdForHandle } from "@/lib/store-site";
++import { StoreSiteContact } from "@/components/store-site/pages";
++
++export const revalidate = 60;
++
++interface Props {
++  params: { handle: string };
++
++}
++
++export async function generateMetadata({ params }: Props): Promise<Metadata> {
++  const sellerId = await sellerIdForHandle(params.handle, "/contact");
++  return buildStoreMetadata(sellerId);
++}
++
++export default async function Page({ params }: Props) {
++  const sellerId = await sellerIdForHandle(params.handle, "/contact");
++  const site = await loadSite(sellerId);
++  return <StoreSiteContact site={site} />;
++}
+diff --git a/src/app/[handle]/page.tsx b/src/app/[handle]/page.tsx
+index a9f35a8..a6f48ff 100644
+--- a/src/app/[handle]/page.tsx
++++ b/src/app/[handle]/page.tsx
+@@ -1,7 +1,7 @@
+-import { notFound, permanentRedirect } from "next/navigation";
+ import type { Metadata } from "next";
+-import { buildStoreMetadata, StoreView } from "@/lib/store-view";
+-import { resolveHandle } from "@/lib/store-handle-db";
++import { buildStoreMetadata } from "@/lib/store-view";
++import { loadSite, sellerIdForHandle } from "@/lib/store-site";
++import { StoreSiteHome } from "@/components/store-site/pages";
+ 
+ export const revalidate = 60;
+ 
+@@ -10,38 +10,22 @@ interface Props {
+ }
+ 
+ /**
+- * Vanity storefront URL — nexcart.com/pickles_02
++ * Vanity storefront URL — nexcart.com/pickles_02 — now the seller's website
++ * home page. Sub-pages live in ./shop, ./about and ./contact.
+  *
+  * ROUTING NOTE: this is a catch-all at the ROOT of the site, so it receives
+- * every top-level path that does not match a real route. Next.js resolves
+- * static segments before dynamic ones, so /cart, /search, /admin and friends
+- * still win — which is exactly why RESERVED_HANDLES in `lib/store-handle.ts`
+- * exists: a seller who managed to claim "cart" would own a store that is
+- * permanently unreachable, with nothing in the logs to explain it.
+- *
+- * Consequence to be aware of: unmatched URLs (including genuine 404s such as
+- * the not-yet-built /careers) now cost a handle lookup before rendering
+- * not-found. `resolveHandle` rejects anything that cannot be a valid handle
+- * without querying, which keeps bot and junk traffic cheap.
++ * every top-level path that does not match a real route. Static segments win
++ * over dynamic ones, which is why RESERVED_HANDLES in `lib/store-handle.ts`
++ * exists (a handle like "cart" would otherwise be unreachable). Retired
++ * handles redirect permanently to the current one.
+  */
+ export async function generateMetadata({ params }: Props): Promise<Metadata> {
+-  const resolved = await resolveHandle(params.handle);
+-  if (resolved.kind === "unknown") return { title: "Store Not Found" };
+-  return buildStoreMetadata(resolved.sellerId);
++  const sellerId = await sellerIdForHandle(params.handle);
++  return buildStoreMetadata(sellerId);
+ }
+ 
+ export default async function StoreHandlePage({ params }: Props) {
+-  const resolved = await resolveHandle(params.handle);
+-
+-  if (resolved.kind === "unknown") notFound();
+-
+-  // Handle was renamed. Send shoppers to the current one so previously shared
+-  // links and printed QR codes keep working instead of dead-ending.
+-  if (resolved.kind === "retired") {
+-    permanentRedirect(
+-      resolved.currentHandle ? `/${resolved.currentHandle}` : `/store/${resolved.sellerId}`
+-    );
+-  }
+-
+-  return <StoreView sellerId={resolved.sellerId} />;
++  const sellerId = await sellerIdForHandle(params.handle);
++  const site = await loadSite(sellerId);
++  return <StoreSiteHome site={site} />;
+ }
+diff --git a/src/app/[handle]/shop/page.tsx b/src/app/[handle]/shop/page.tsx
+new file mode 100644
+index 0000000..6303a81
+--- /dev/null
++++ b/src/app/[handle]/shop/page.tsx
+@@ -0,0 +1,22 @@
++import type { Metadata } from "next";
++import { buildStoreMetadata } from "@/lib/store-view";
++import { loadSite, sellerIdForHandle } from "@/lib/store-site";
++import { StoreSiteShop } from "@/components/store-site/pages";
++
++export const revalidate = 60;
++
++interface Props {
++  params: { handle: string };
++  searchParams: { category?: string };
++}
++
++export async function generateMetadata({ params }: Props): Promise<Metadata> {
++  const sellerId = await sellerIdForHandle(params.handle, "/shop");
++  return buildStoreMetadata(sellerId);
++}
++
++export default async function Page({ params, searchParams }: Props) {
++  const sellerId = await sellerIdForHandle(params.handle, "/shop");
++  const site = await loadSite(sellerId);
++  return <StoreSiteShop site={site} sellerId={sellerId} initialCategory={searchParams.category} />;
++}
+diff --git a/src/app/api/sellers/profile/route.ts b/src/app/api/sellers/profile/route.ts
+index 70a4ab2..bbd9301 100644
+--- a/src/app/api/sellers/profile/route.ts
++++ b/src/app/api/sellers/profile/route.ts
+@@ -1,3 +1,4 @@
++import type { Prisma } from "@prisma/client";
+ import { NextRequest, NextResponse } from "next/server";
+ import { db } from "@/lib/db";
+ import { getVerifiedUid } from "@/lib/auth";
+@@ -66,6 +67,9 @@ export async function GET(req: NextRequest) {
+       scrollingDesign: user.seller.scrollingDesign,
+       storeColor: user.seller.storeColor,
+       productBgColor: user.seller.productBgColor,
++      siteTemplate: user.seller.siteTemplate,
++      businessType: user.seller.businessType,
++      siteConfig: user.seller.siteConfig,
+       storePaused: user.seller.storePaused,
+       storePausedMsg: user.seller.storePausedMsg,
+     },
+@@ -119,7 +123,7 @@ export async function PATCH(req: NextRequest) {
+   // which parks the previous handle in StoreHandleHistory inside a transaction
+   // so already-shared links and printed QR codes keep redirecting. Writing it
+   // via a plain update here would silently break every old link.
+-  const { gstin: _gstin, state: _state, storeHandle, ...restData } = safeData;
++  const { gstin: _gstin, state: _state, storeHandle, siteTemplate, siteConfig, ...restData } = safeData;
+ 
+   if (typeof storeHandle === "string" && storeHandle) {
+     const result = await setSellerHandle(user.seller.id, storeHandle);
+@@ -132,6 +136,9 @@ export async function PATCH(req: NextRequest) {
+     where: { id: user.seller.id },
+     data: {
+       ...restData,
++      // "" resets to the default template (stored as NULL).
++      ...(siteTemplate !== undefined && { siteTemplate: siteTemplate || null }),
++      ...(siteConfig !== undefined && { siteConfig: siteConfig as Prisma.InputJsonValue }),
+       ...(gstinUpdate !== undefined && { gstin: gstinUpdate }),
+       ...(stateUpdate !== undefined && { state: stateUpdate }),
+     },
+diff --git a/src/app/api/sellers/route.ts b/src/app/api/sellers/route.ts
+index 7dfaede..53f8394 100644
+--- a/src/app/api/sellers/route.ts
++++ b/src/app/api/sellers/route.ts
+@@ -111,6 +111,8 @@ export async function POST(req: NextRequest) {
+           sellerId,
+           storeName: stripHtml(parsed.data.storeName),
+           storeHandle: requestedHandle,
++          // Decides the store's default website template and wording.
++          businessType: parsed.data.businessType ?? null,
+           description: parsed.data.description ? stripHtml(parsed.data.description) : null,
+           gstin: parsed.data.gstin ? parsed.data.gstin.trim().toUpperCase() : null,
+           status: "PENDING",
+diff --git a/src/app/become-seller/page.tsx b/src/app/become-seller/page.tsx
+index 052e8f7..7c2ede7 100644
+--- a/src/app/become-seller/page.tsx
++++ b/src/app/become-seller/page.tsx
+@@ -1,6 +1,7 @@
+ "use client";
+ 
+ import { useState, useEffect } from "react";
++import { BUSINESS_TYPES, INDUSTRIES, type BusinessType } from "@/lib/site-industries";
+ import { useRouter } from "next/navigation";
+ import { useForm } from "react-hook-form";
+ import { toast } from "sonner";
+@@ -46,6 +47,9 @@ export default function BecomeSeller() {
+ 
+   const descValue = watch("description") ?? "";
+ 
++  // What the seller sells — picks the default website template and wording.
++  const [businessType, setBusinessType] = useState<BusinessType>("general");
++
+   // Handle lives outside react-hook-form because StoreHandleField owns its own
+   // async availability state.
+   const [storeHandle, setStoreHandle] = useState("");
+@@ -95,7 +99,7 @@ export default function BecomeSeller() {
+       const res = await fetch("/api/sellers", {
+         method: "POST",
+         headers: { "Content-Type": "application/json", Authorization: `Bearer ${currentUser.uid}` },
+-        body: JSON.stringify({ storeName: data.storeName.trim(), storeHandle: storeHandle.trim() || undefined, description: data.description?.trim(), gstin: data.gstin?.trim() ? data.gstin.trim().toUpperCase() : undefined, email: currentUser.email, name: currentUser.displayName }),
++        body: JSON.stringify({ storeName: data.storeName.trim(), storeHandle: storeHandle.trim() || undefined, businessType, description: data.description?.trim(), gstin: data.gstin?.trim() ? data.gstin.trim().toUpperCase() : undefined, email: currentUser.email, name: currentUser.displayName }),
+       });
+       const result = await res.json();
+       if (!res.ok) throw new Error(result.error || "Failed to register store");
+@@ -195,6 +199,24 @@ export default function BecomeSeller() {
+                 helpText={HANDLE_HELP}
+               />
+ 
++              {/* Business type — decides the look of the store's website */}
++              <div className="space-y-1.5">
++                <label htmlFor="businessType" className="text-[13px] font-medium">What do you sell?</label>
++                <select
++                  id="businessType"
++                  value={businessType}
++                  onChange={(e) => setBusinessType(e.target.value as BusinessType)}
++                  className="w-full rounded-[8px] border border-input bg-background px-3 py-2.5 text-[13px] outline-none focus:ring-2 focus:ring-ring transition-colors"
++                >
++                  {BUSINESS_TYPES.map((id) => (
++                    <option key={id} value={id}>{INDUSTRIES[id].label} — {INDUSTRIES[id].examples}</option>
++                  ))}
++                </select>
++                <p className="text-[11px] text-muted-foreground/70">
++                  We&apos;ll set up a website that suits your business. You can change the design and every detail later.
++                </p>
++              </div>
++
+               {/* Store Description */}
+               <div className="space-y-1.5">
+                 <div className="flex items-center justify-between">
+diff --git a/src/app/store/[sellerId]/about/page.tsx b/src/app/store/[sellerId]/about/page.tsx
+new file mode 100644
+index 0000000..01fb738
+--- /dev/null
++++ b/src/app/store/[sellerId]/about/page.tsx
+@@ -0,0 +1,24 @@
++import { permanentRedirect } from "next/navigation";
++import type { Metadata } from "next";
++import { buildStoreMetadata } from "@/lib/store-view";
++import { loadSite } from "@/lib/store-site";
++import { StoreSiteAbout } from "@/components/store-site/pages";
++
++export const revalidate = 60;
++
++interface Props {
++  params: { sellerId: string };
++
++}
++
++export function generateMetadata({ params }: Props): Promise<Metadata> {
++  return buildStoreMetadata(params.sellerId);
++}
++
++export default async function Page({ params }: Props) {
++  const sellerId = params.sellerId;
++  const site = await loadSite(sellerId);
++  // Seller later claimed a handle: send legacy links to the pretty URL.
++  if (site.basePath !== `/store/${sellerId}`) permanentRedirect(`${site.basePath}/about`);
++  return <StoreSiteAbout site={site} />;
++}
+diff --git a/src/app/store/[sellerId]/contact/page.tsx b/src/app/store/[sellerId]/contact/page.tsx
+new file mode 100644
+index 0000000..cf82d5d
+--- /dev/null
++++ b/src/app/store/[sellerId]/contact/page.tsx
+@@ -0,0 +1,24 @@
++import { permanentRedirect } from "next/navigation";
++import type { Metadata } from "next";
++import { buildStoreMetadata } from "@/lib/store-view";
++import { loadSite } from "@/lib/store-site";
++import { StoreSiteContact } from "@/components/store-site/pages";
++
++export const revalidate = 60;
++
++interface Props {
++  params: { sellerId: string };
++
++}
++
++export function generateMetadata({ params }: Props): Promise<Metadata> {
++  return buildStoreMetadata(params.sellerId);
++}
++
++export default async function Page({ params }: Props) {
++  const sellerId = params.sellerId;
++  const site = await loadSite(sellerId);
++  // Seller later claimed a handle: send legacy links to the pretty URL.
++  if (site.basePath !== `/store/${sellerId}`) permanentRedirect(`${site.basePath}/contact`);
++  return <StoreSiteContact site={site} />;
++}
+diff --git a/src/app/store/[sellerId]/page.tsx b/src/app/store/[sellerId]/page.tsx
+index bc5d8ab..8ea61f4 100644
+--- a/src/app/store/[sellerId]/page.tsx
++++ b/src/app/store/[sellerId]/page.tsx
+@@ -1,6 +1,8 @@
+ import { permanentRedirect } from "next/navigation";
+ import type { Metadata } from "next";
+-import { getSeller, buildStoreMetadata, StoreView } from "@/lib/store-view";
++import { getSeller, buildStoreMetadata } from "@/lib/store-view";
++import { loadSite } from "@/lib/store-site";
++import { StoreSiteHome } from "@/components/store-site/pages";
+ 
+ export const revalidate = 60;
+ 
+@@ -28,5 +30,6 @@ export default async function StorePage({ params }: Props) {
+     permanentRedirect(`/${seller.storeHandle}`);
+   }
+ 
+-  return <StoreView sellerId={params.sellerId} />;
++  const site = await loadSite(params.sellerId);
++  return <StoreSiteHome site={site} />;
+ }
+diff --git a/src/app/store/[sellerId]/shop/page.tsx b/src/app/store/[sellerId]/shop/page.tsx
+new file mode 100644
+index 0000000..94b9d6c
+--- /dev/null
++++ b/src/app/store/[sellerId]/shop/page.tsx
+@@ -0,0 +1,24 @@
++import { permanentRedirect } from "next/navigation";
++import type { Metadata } from "next";
++import { buildStoreMetadata } from "@/lib/store-view";
++import { loadSite } from "@/lib/store-site";
++import { StoreSiteShop } from "@/components/store-site/pages";
++
++export const revalidate = 60;
++
++interface Props {
++  params: { sellerId: string };
++  searchParams: { category?: string };
++}
++
++export function generateMetadata({ params }: Props): Promise<Metadata> {
++  return buildStoreMetadata(params.sellerId);
++}
++
++export default async function Page({ params, searchParams }: Props) {
++  const sellerId = params.sellerId;
++  const site = await loadSite(sellerId);
++  // Seller later claimed a handle: send legacy links to the pretty URL.
++  if (site.basePath !== `/store/${sellerId}`) permanentRedirect(`${site.basePath}/shop`);
++  return <StoreSiteShop site={site} sellerId={sellerId} initialCategory={searchParams.category} />;
++}
+diff --git a/src/components/seller/DashboardSidebar.tsx b/src/components/seller/DashboardSidebar.tsx
+index c604df4..64f914f 100644
+--- a/src/components/seller/DashboardSidebar.tsx
++++ b/src/components/seller/DashboardSidebar.tsx
+@@ -23,6 +23,7 @@ import {
+   GalleryHorizontal,
+   Palette,
+   Wand2,
++  Globe,
+ } from "lucide-react";
+ import { cn } from "@/lib/utils";
+ import { useCallback, useState, type ComponentType } from "react";
+@@ -54,6 +55,7 @@ const NAV_ITEMS: NavItem[] = [
+   // render loop below instead of hardcoded here, same as every other entry.
+   { href: "/store", label: "My Store", icon: Store, dynamic: true },
+   { href: "/dashboard/products", label: "Products", icon: Package },
++  { href: "/dashboard/website", label: "Website", icon: Globe },
+   { href: "/dashboard/design", label: "Edit design", icon: Palette },
+   { href: "/dashboard/scrolling-design", label: "Scrolling Design", icon: Wand2 },
+   { href: "/dashboard/orders", label: "Orders", icon: ShoppingBag },
+diff --git a/src/components/seller/SellerStoreClient.tsx b/src/components/seller/SellerStoreClient.tsx
+index 705b07b..88ea48b 100644
+--- a/src/components/seller/SellerStoreClient.tsx
++++ b/src/components/seller/SellerStoreClient.tsx
+@@ -164,6 +164,14 @@ interface SellerStoreClientProps {
+   badges?: string[];
+   categories: string[];
+   collections?: StoreCollection[];
++  /** Pre-select a category tab (used by /shop?category=...). */
++  initialCategory?: string;
++  /**
++   * Rendered inside the seller-website shell (components/store-site): the
++   * shell already provides the store name, logo and navigation, so the large
++   * banner is skipped and the sticky bars sit below the shell's 64px header.
++   */
++  embedded?: boolean;
+ }
+ 
+ const SORT_LABELS: Record<SortKey, string> = {
+@@ -550,7 +558,9 @@ function GalleryCard({ product, sellerId, sellerName }: {
+   );
+ }
+ 
+-export function SellerStoreClient({ seller, categories, collections = [], badges = [] }: SellerStoreClientProps) {
++export function SellerStoreClient({ seller, categories, collections = [], badges = [], initialCategory, embedded = false }: SellerStoreClientProps) {
++  // Height of the sticky website header above us (h-16) when embedded.
++  const stickyTop = embedded ? 64 : 0;
+   const router = useRouter();
+   // Live cross-device sync: if this seller's row changes anywhere (another
+   // tab, another device, the seller dashboard), this page refreshes itself
+@@ -559,7 +569,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+   useSellerRealtimeSync(seller.id);
+   const { user: authUser } = useAuthContext();
+   const isOwner = !!authUser && authUser.uid === seller.user?.firebaseUid;
+-  const [activeCategory, setActiveCategory] = useState("All");
++  const [activeCategory, setActiveCategory] = useState(initialCategory ?? "All");
+   const [sort, setSort] = useState<SortKey>("popular");
+   const [sortOpen, setSortOpen] = useState(false);
+   const [followed, setFollowed] = useState(false);
+@@ -1019,7 +1029,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+       if (!el) return;
+       const filterBarH = productsRef.current?.offsetHeight ?? 0;
+       const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
+-      const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
++      const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
+       window.scrollTo({ top, behavior: "smooth" });
+     }, delay);
+   };
+@@ -1063,12 +1073,12 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+       // moment to key off. Falls back to the collections row (same flush-check)
+       // if the strip is dismissed/absent, then to the search bar's own stuck
+       // state if there's no collections row either.
+-      const searchBarHeight = productsRef.current?.offsetHeight ?? 0;
++      const searchBarHeight = (productsRef.current?.offsetHeight ?? 0) + stickyTop;
+       const pastActivationPoint = announcementStripRef.current
+         ? announcementStripRef.current.getBoundingClientRect().top <= searchBarHeight
+         : collectionBarRef.current
+         ? collectionBarRef.current.getBoundingClientRect().top <= searchBarHeight
+-        : (productsRef.current?.getBoundingClientRect().top ?? 1) <= 0;
++        : (productsRef.current?.getBoundingClientRect().top ?? 1) <= stickyTop;
+       if (!pastActivationPoint) {
+         if (scrollIdleTimerRef.current) {
+           clearTimeout(scrollIdleTimerRef.current);
+@@ -2234,6 +2244,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+           colour in Settings — it must render the real two-tone gradient
+           (bannerColor -> bannerColor2), not just the flat primary colour,
+           or a chosen gradient preset would visually collapse to a solid. */}
++      {!embedded && (
+       <div className="relative w-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${bannerColor}, ${bannerColor2})` }}>
+         {/* Shimmer sweep animation */}
+         <style>{`
+@@ -2929,13 +2940,16 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+ 
+         </div>
+       </div>
++      )}
+ 
+ 
+       {/* ── STICKY FILTER BAR ── */}
+       <div
+         ref={productsRef}
+-        className="sticky top-0 z-40 shadow-lg"
++        className="sticky z-40 shadow-lg"
+         style={{
++          top: stickyTop,
++          zIndex: embedded ? 30 : 40,
+           background: `linear-gradient(135deg, ${bannerColor}, ${bannerColor2})`,
+           boxShadow: `0 4px 32px ${hexToRgba(bannerColor, 0.45)}`,
+           transform: headerHidden ? "translateY(-100%)" : "translateY(0)",
+@@ -3217,7 +3231,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+                           if (!el) return;
+                           const filterBarH = productsRef.current?.offsetHeight ?? 0;
+                           const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
+-                          const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
++                          const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
+                           window.scrollTo({ top, behavior: "smooth" });
+                         }, 60);
+                       }}
+@@ -3353,7 +3367,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+                     if (!el) return;
+                     const filterBarH = productsRef.current?.offsetHeight ?? 0;
+                     const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
+-                    const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
++                    const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
+                     window.scrollTo({ top, behavior: "smooth" });
+                   }, 60);
+                 }}
+@@ -3547,7 +3561,8 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+           ref={collectionBarRef}
+           className="sticky z-30 border-b border-border/40"
+           style={{
+-            top: stickyHeaderHeight,
++            top: stickyHeaderHeight + stickyTop,
++            zIndex: embedded ? 20 : undefined,
+             backgroundColor: "rgba(255,255,255,0.15)",
+             backdropFilter: "blur(18px)",
+             WebkitBackdropFilter: "blur(18px)",
+@@ -3595,7 +3610,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+                     if (!el) return;
+                     const filterBarH = productsRef.current?.offsetHeight ?? 0;
+                     const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
+-                    const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
++                    const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
+                     window.scrollTo({ top, behavior: "smooth" });
+                   }, 60);
+                 };
+@@ -3652,7 +3667,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+                           if (!el) return;
+                           const filterBarH = productsRef.current?.offsetHeight ?? 0;
+                           const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
+-                          const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
++                          const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
+                           window.scrollTo({ top, behavior: "smooth" });
+                         }, 60);
+                       }
+@@ -3741,7 +3756,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+                         if (!el) return;
+                         const filterBarH = productsRef.current?.offsetHeight ?? 0;
+                         const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
+-                        const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
++                        const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
+                         window.scrollTo({ top, behavior: "smooth" });
+                       }, 250);
+                     }}
+@@ -3790,7 +3805,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+                           if (!el) return;
+                           const filterBarH = productsRef.current?.offsetHeight ?? 0;
+                           const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
+-                          const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
++                          const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
+                           window.scrollTo({ top, behavior: "smooth" });
+                         }, 250);
+                       }
+@@ -4040,7 +4055,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
+                           if (!el) return;
+                           const filterBarH = productsRef.current?.offsetHeight ?? 0;
+                           const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
+-                          const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
++                          const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
+                           window.scrollTo({ top, behavior: "smooth" });
+                         }, 60);
+                       }}
+diff --git a/src/components/seller/SiteTemplatePicker.tsx b/src/components/seller/SiteTemplatePicker.tsx
+new file mode 100644
+index 0000000..17142bf
+--- /dev/null
++++ b/src/components/seller/SiteTemplatePicker.tsx
+@@ -0,0 +1,125 @@
++"use client";
++
++import { Check, ExternalLink } from "lucide-react";
++import {
++  SITE_TEMPLATE_IDS,
++  SITE_TEMPLATES,
++  resolveSiteTemplate,
++  type SiteTemplate,
++} from "@/lib/site-templates";
++import { cn } from "@/lib/utils";
++
++/** Tiny wireframe of a template: header tone, hero layout, section blocks. */
++function Wireframe({ t, color }: { t: SiteTemplate; color: string }) {
++  const headerBg =
++    t.header === "dark" ? "#0f172a" : t.header === "brand" ? color : "#ffffff";
++  const surface = t.previewSurface;
++  const radius = { classic: 6, bold: 6, modern: 3, boutique: 1, luxe: 0, fresh: 10 }[t.id];
++  const line = t.header === "light" ? "#d1d5db" : "rgba(255,255,255,0.6)";
++
++  return (
++    <div className="overflow-hidden rounded-md border border-border/60" style={{ background: surface }} aria-hidden>
++      {/* header */}
++      <div className="flex h-5 items-center gap-1 px-2" style={{ background: headerBg }}>
++        <span className="h-2 w-2 rounded-full" style={{ background: t.header === "light" ? color : "#fff" }} />
++        <span className="h-1 w-6 rounded" style={{ background: line }} />
++        <span className="ml-auto h-1 w-3 rounded" style={{ background: line }} />
++        <span className="h-1 w-3 rounded" style={{ background: line }} />
++      </div>
++      {/* hero */}
++      {t.hero === "split" ? (
++        <div className="grid h-16 grid-cols-2 gap-2 bg-slate-50 p-2">
++          <div className="space-y-1 pt-1">
++            <span className="block h-2 w-10 rounded bg-gray-800" />
++            <span className="block h-1 w-12 rounded bg-gray-300" />
++            <span className="block h-2 w-6" style={{ background: color }} />
++          </div>
++          <div className="rounded" style={{ background: color }} />
++        </div>
++      ) : t.hero === "centered" ? (
++        <div className="flex h-16 flex-col items-center justify-center gap-1">
++          <span className="h-3 w-3 rounded-full" style={{ background: color }} />
++          <span className="h-2 w-16 bg-gray-800" />
++          <span className="h-1 w-20 bg-gray-300" />
++        </div>
++      ) : (
++        <div className="flex h-16 flex-col justify-center gap-1 px-3" style={{ background: color }}>
++          <span className="h-2 w-14 rounded bg-white" />
++          <span className="h-1 w-20 rounded bg-white/70" />
++          <span className="h-2 w-7 rounded-full bg-white" />
++        </div>
++      )}
++      {/* sections */}
++      <div className="grid grid-cols-4 gap-1 p-2">
++        {[0, 1, 2, 3].map((i) => (
++          <span key={i} className="h-5 bg-gray-200" style={{ borderRadius: radius }} />
++        ))}
++      </div>
++    </div>
++  );
++}
++
++/**
++ * Seller Settings → Website template. Picking a card saves immediately via
++ * the parent's onSelect (PATCH /api/sellers/profile { siteTemplate }).
++ */
++export function SiteTemplatePicker({
++  value,
++  accentColor,
++  saving,
++  previewHref,
++  onSelect,
++}: {
++  value: string;
++  accentColor: string;
++  saving?: boolean;
++  previewHref?: string;
++  onSelect: (id: string) => void;
++}) {
++  const current = resolveSiteTemplate(value).id;
++
++  return (
++    <div className="space-y-4">
++      <div className="grid gap-3 sm:grid-cols-2">
++        {SITE_TEMPLATE_IDS.map((id) => {
++          const t = SITE_TEMPLATES[id];
++          const selected = current === id;
++          return (
++            <button
++              key={id}
++              type="button"
++              disabled={saving}
++              onClick={() => !selected && onSelect(id)}
++              className={cn(
++                "rounded-xl border p-3 text-left transition-colors disabled:opacity-60",
++                selected ? "border-foreground bg-muted/60" : "border-border hover:border-foreground/40"
++              )}
++              aria-pressed={selected}
++            >
++              <Wireframe t={t} color={accentColor} />
++              <div className="mt-3 flex items-center justify-between">
++                <span className="text-sm font-semibold">{t.name}</span>
++                {selected && (
++                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
++                    <Check className="h-3.5 w-3.5" /> In use
++                  </span>
++                )}
++              </div>
++              <p className="mt-0.5 text-xs text-muted-foreground">{t.tagline}</p>
++            </button>
++          );
++        })}
++      </div>
++      {previewHref && (
++        <a
++          href={previewHref}
++          target="_blank"
++          rel="noopener noreferrer"
++          className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
++        >
++          <ExternalLink className="h-3.5 w-3.5" /> Open my website to preview
++        </a>
++      )}
++    </div>
++  );
++}
+diff --git a/src/components/seller/WebsiteEditor.tsx b/src/components/seller/WebsiteEditor.tsx
+new file mode 100644
+index 0000000..70b9f16
+--- /dev/null
++++ b/src/components/seller/WebsiteEditor.tsx
+@@ -0,0 +1,343 @@
++"use client";
++
++import { useEffect, useMemo, useState } from "react";
++import { toast } from "sonner";
++import { ArrowDown, ArrowUp, Eye, EyeOff, ExternalLink, Plus, Sparkles, Trash2 } from "lucide-react";
++import { auth } from "@/lib/firebase";
++import { Button } from "@/components/ui/button";
++import { ImageUpload } from "@/components/shared/ImageUpload";
++import { SiteTemplatePicker } from "@/components/seller/SiteTemplatePicker";
++import { storeUrlFor } from "@/lib/store-url";
++import { parseStoreColor } from "@/lib/store-color";
++import { BUSINESS_TYPES, INDUSTRIES, resolveIndustry, type BusinessType } from "@/lib/site-industries";
++import { HOME_SECTIONS, SITE_TEMPLATES, resolveSiteTemplate, type HomeSection } from "@/lib/site-templates";
++import {
++  BUTTON_SHAPES,
++  HEADING_FONTS,
++  orderSections,
++  parseSiteConfig,
++  type SiteConfig,
++} from "@/lib/site-config";
++
++const SECTION_LABEL: Record<HomeSection, string> = {
++  trust: "Trust strip (verified, secure payment…)",
++  categories: "Categories",
++  featured: "Featured products",
++  collections: "Collections",
++  new: "New arrivals",
++  features: "Why choose us",
++  faq: "FAQ",
++  about: "About us",
++};
++
++const FONT_LABEL: Record<(typeof HEADING_FONTS)[number], string> = {
++  default: "Template default",
++  sans: "Clean sans-serif",
++  serif: "Elegant serif",
++  display: "Modern display",
++  poppins: "Friendly rounded",
++  montserrat: "Geometric",
++};
++
++const SHAPE_LABEL: Record<(typeof BUTTON_SHAPES)[number], string> = {
++  default: "Template default",
++  pill: "Pill",
++  rounded: "Rounded",
++  square: "Square",
++};
++
++const field =
++  "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring";
++
++function Card({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
++  return (
++    <section className="rounded-xl border border-border/50 p-5 space-y-4">
++      <div>
++        <h2 className="font-medium">{title}</h2>
++        {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
++      </div>
++      {children}
++    </section>
++  );
++}
++
++function Labeled({ label, count, max, children }: { label: string; count?: number; max?: number; children: React.ReactNode }) {
++  return (
++    <label className="block space-y-1.5">
++      <span className="flex items-center justify-between text-[13px] font-medium">
++        {label}
++        {max !== undefined && <span className="text-[11px] font-normal text-muted-foreground tabular-nums">{count ?? 0}/{max}</span>}
++      </span>
++      {children}
++    </label>
++  );
++}
++
++/**
++ * Dashboard → Website. One place to choose the business type and template and
++ * to customise everything on top of them (hero text, sections, FAQ, social
++ * links, ...). Saves to PATCH /api/sellers/profile.
++ */
++export function WebsiteEditor() {
++  const [loading, setLoading] = useState(true);
++  const [saving, setSaving] = useState(false);
++  const [uid, setUid] = useState<string | null>(null);
++
++  const [businessType, setBusinessType] = useState<BusinessType>("general");
++  const [siteTemplate, setSiteTemplate] = useState<string>("");
++  const [config, setConfig] = useState<SiteConfig>({});
++  const [storeColor, setStoreColor] = useState("");
++  const [storePath, setStorePath] = useState("");
++  const [heroImage, setHeroImage] = useState<string[]>([]);
++
++  useEffect(() => {
++    return auth.onAuthStateChanged((u) => {
++      if (!u) return;
++      setUid(u.uid);
++      fetch("/api/sellers/profile", { headers: { Authorization: `Bearer ${u.uid}` } })
++        .then((r) => (r.ok ? r.json() : Promise.reject()))
++        .then((data) => {
++          const s = data.seller ?? {};
++          setBusinessType(resolveIndustry(s.businessType).id);
++          setSiteTemplate(s.siteTemplate || "");
++          const cfg = parseSiteConfig(s.siteConfig);
++          setConfig(cfg);
++          setHeroImage(cfg.heroImage ? [cfg.heroImage] : []);
++          setStoreColor(s.storeColor || "");
++          if (s.sellerId) setStorePath(storeUrlFor({ sellerId: s.sellerId, storeHandle: s.storeHandle }));
++        })
++        .catch(() => toast.error("Failed to load your website settings"))
++        .finally(() => setLoading(false));
++    });
++  }, []);
++
++  const industry = resolveIndustry(businessType);
++  const activeTemplate = resolveSiteTemplate(siteTemplate || industry.template);
++  const accent = parseStoreColor(storeColor)?.primary ?? parseStoreColor(industry.accent)?.primary ?? "#111827";
++
++  const set = <K extends keyof SiteConfig>(key: K, value: SiteConfig[K]) =>
++    setConfig((c) => ({ ...c, [key]: value }));
++
++  // Section order shown in the editor = what the site will actually render,
++  // plus hidden sections (so they can be turned back on).
++  const hidden = useMemo(() => new Set(config.hiddenSections ?? []), [config.hiddenSections]);
++  const fullOrder = useMemo<HomeSection[]>(() => {
++    const visible = orderSections(activeTemplate.sections, { ...config, hiddenSections: [] });
++    return visible.length === HOME_SECTIONS.length ? visible : [...visible, ...HOME_SECTIONS.filter((k) => !visible.includes(k))];
++  }, [activeTemplate, config]);
++
++  const move = (key: HomeSection, dir: -1 | 1) => {
++    const i = fullOrder.indexOf(key);
++    const j = i + dir;
++    if (j < 0 || j >= fullOrder.length) return;
++    const next = [...fullOrder];
++    [next[i], next[j]] = [next[j], next[i]];
++    set("sectionOrder", next);
++  };
++  const toggle = (key: HomeSection) =>
++    set("hiddenSections", hidden.has(key) ? (config.hiddenSections ?? []).filter((k) => k !== key) : [...(config.hiddenSections ?? []), key]);
++
++  const features = config.features ?? [];
++  const faq = config.faq ?? [];
++
++  const save = async () => {
++    if (!uid) return;
++    setSaving(true);
++    try {
++      const body = {
++        businessType,
++        siteTemplate,
++        siteConfig: {
++          ...config,
++          heroImage: heroImage[0] ?? "",
++          // Blank rows the seller added but never filled in are dropped, not rejected.
++          features: features.filter((f) => f.title.trim()),
++          faq: faq.filter((f) => f.q.trim() && f.a.trim()),
++        },
++      };
++      const res = await fetch("/api/sellers/profile", {
++        method: "PATCH",
++        headers: { "Content-Type": "application/json", Authorization: `Bearer ${uid}` },
++        body: JSON.stringify(body),
++      });
++      if (!res.ok) {
++        const err = await res.json().catch(() => ({}));
++        console.error("website save failed", err);
++        throw new Error("Failed");
++      }
++      toast.success("Website saved! Changes can take up to a minute to appear.");
++    } catch {
++      toast.error("Could not save. Check that links start with https:// and text is within the limits.");
++    } finally {
++      setSaving(false);
++    }
++  };
++
++  if (loading) return <div className="p-6 text-sm text-muted-foreground">Loading…</div>;
++
++  return (
++    <div className="mx-auto max-w-3xl space-y-6 pb-28">
++      <div className="flex flex-wrap items-start justify-between gap-3">
++        <div>
++          <h1 className="text-2xl font-semibold">Your website</h1>
++          <p className="mt-1 text-sm text-muted-foreground">
++            Design your store&apos;s own website. Everything here is optional — the defaults already look professional.
++          </p>
++        </div>
++        {storePath && (
++          <a href={storePath} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted">
++            <ExternalLink className="h-4 w-4" /> View website
++          </a>
++        )}
++      </div>
++
++      <Card title="1. What do you sell?" hint="This sets the starting design and wording. You can change it any time.">
++        <select value={businessType} onChange={(e) => setBusinessType(e.target.value as BusinessType)} className={field}>
++          {BUSINESS_TYPES.map((id) => (
++            <option key={id} value={id}>{INDUSTRIES[id].label} — {INDUSTRIES[id].examples}</option>
++          ))}
++        </select>
++        <p className="text-xs text-muted-foreground">
++          Recommended template for this: <strong>{SITE_TEMPLATES[industry.template].name}</strong>
++          {siteTemplate ? "" : " (in use)"}
++        </p>
++      </Card>
++
++      <Card title="2. Template" hint="Pick a design. Your Page Colour (Settings) is the accent colour in all of them.">
++        <SiteTemplatePicker
++          value={siteTemplate || industry.template}
++          accentColor={accent}
++          onSelect={(id) => setSiteTemplate(id === industry.template ? "" : id)}
++        />
++      </Card>
++
++      <Card title="3. Home page text" hint="Leave blank to use the automatic text.">
++        <Labeled label="Headline" count={config.heroHeadline?.length} max={80}>
++          <input className={field} maxLength={80} placeholder="Defaults to your store name" value={config.heroHeadline ?? ""} onChange={(e) => set("heroHeadline", e.target.value)} />
++        </Labeled>
++        <Labeled label="Sub-headline" count={config.heroSubtext?.length} max={200}>
++          <input className={field} maxLength={200} placeholder={industry.copy.tagline("your store")} value={config.heroSubtext ?? ""} onChange={(e) => set("heroSubtext", e.target.value)} />
++        </Labeled>
++        <Labeled label="Main button text" count={config.heroCtaText?.length} max={24}>
++          <input className={field} maxLength={24} placeholder={industry.copy.ctaLabel} value={config.heroCtaText ?? ""} onChange={(e) => set("heroCtaText", e.target.value)} />
++        </Labeled>
++        <div className="space-y-1.5">
++          <span className="text-[13px] font-medium">Hero image</span>
++          <p className="text-xs text-muted-foreground">A wide, high-quality photo works best. Leave empty to use your store banner.</p>
++          <ImageUpload value={heroImage} onChange={setHeroImage} maxImages={1} folder="nexcart/site-hero" authToken={uid ?? undefined} />
++        </div>
++      </Card>
++
++      <Card title="4. Style" hint="Override the template's fonts and button shape.">
++        <div className="grid gap-4 sm:grid-cols-2">
++          <Labeled label="Heading font">
++            <select className={field} value={config.headingFont ?? "default"} onChange={(e) => set("headingFont", e.target.value as SiteConfig["headingFont"])}>
++              {HEADING_FONTS.map((f) => <option key={f} value={f}>{FONT_LABEL[f]}</option>)}
++            </select>
++          </Labeled>
++          <Labeled label="Button shape">
++            <select className={field} value={config.buttonShape ?? "default"} onChange={(e) => set("buttonShape", e.target.value as SiteConfig["buttonShape"])}>
++              {BUTTON_SHAPES.map((f) => <option key={f} value={f}>{SHAPE_LABEL[f]}</option>)}
++            </select>
++          </Labeled>
++        </div>
++      </Card>
++
++      <Card title="5. Announcement bar" hint="A thin bar above the header — good for offers and delivery notices.">
++        <label className="flex items-center gap-2 text-sm">
++          <input type="checkbox" checked={config.announcement?.enabled ?? false}
++            onChange={(e) => set("announcement", { enabled: e.target.checked, text: config.announcement?.text ?? "", link: config.announcement?.link })} />
++          Show announcement bar
++        </label>
++        {config.announcement?.enabled && (
++          <>
++            <Labeled label="Message" count={config.announcement.text.length} max={140}>
++              <input className={field} maxLength={140} placeholder="Free delivery on orders above ₹999" value={config.announcement.text}
++                onChange={(e) => set("announcement", { ...config.announcement!, text: e.target.value })} />
++            </Labeled>
++            <Labeled label="Link (optional)">
++              <input className={field} maxLength={200} placeholder="/your-handle/shop" value={config.announcement.link ?? ""}
++                onChange={(e) => set("announcement", { ...config.announcement!, link: e.target.value })} />
++            </Labeled>
++          </>
++        )}
++      </Card>
++
++      <Card title="6. Home page sections" hint="Reorder or hide sections. Sections with no content (e.g. no FAQ yet) never show.">
++        <ul className="divide-y rounded-lg border">
++          {fullOrder.map((key, i) => (
++            <li key={key} className="flex items-center gap-2 px-3 py-2.5">
++              <span className={`flex-1 text-sm ${hidden.has(key) ? "text-muted-foreground line-through" : ""}`}>{SECTION_LABEL[key]}</span>
++              <button type="button" onClick={() => move(key, -1)} disabled={i === 0} className="rounded p-1.5 hover:bg-muted disabled:opacity-30" aria-label="Move up"><ArrowUp className="h-4 w-4" /></button>
++              <button type="button" onClick={() => move(key, 1)} disabled={i === fullOrder.length - 1} className="rounded p-1.5 hover:bg-muted disabled:opacity-30" aria-label="Move down"><ArrowDown className="h-4 w-4" /></button>
++              <button type="button" onClick={() => toggle(key)} className="rounded p-1.5 hover:bg-muted" aria-label={hidden.has(key) ? "Show section" : "Hide section"}>
++                {hidden.has(key) ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
++              </button>
++            </li>
++          ))}
++        </ul>
++      </Card>
++
++      <Card title="7. Why choose us" hint={`Up to 6 short points about your business. Shown under "${industry.copy.featuresTitle}".`}>
++        {features.map((f, i) => (
++          <div key={i} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_2fr_auto]">
++            <input className={field} maxLength={40} placeholder="Title" value={f.title}
++              onChange={(e) => set("features", features.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} />
++            <input className={field} maxLength={140} placeholder="One-line description" value={f.text}
++              onChange={(e) => set("features", features.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
++            <button type="button" onClick={() => set("features", features.filter((_, j) => j !== i))} className="rounded p-2 text-red-500 hover:bg-red-50" aria-label="Remove"><Trash2 className="h-4 w-4" /></button>
++          </div>
++        ))}
++        <div className="flex flex-wrap gap-2">
++          <Button type="button" variant="outline" size="sm" disabled={features.length >= 6} onClick={() => set("features", [...features, { title: "", text: "" }])}><Plus className="mr-1 h-4 w-4" /> Add point</Button>
++          <Button type="button" variant="outline" size="sm" onClick={() => set("features", industry.starters.features.slice(0, 6))}><Sparkles className="mr-1 h-4 w-4" /> Use suggestions</Button>
++        </div>
++        <p className="text-xs text-muted-foreground">Suggestions are starting points — edit them so they&apos;re true for your business.</p>
++      </Card>
++
++      <Card title="8. Frequently asked questions" hint="Up to 8. Great for sizes, shelf life, delivery and returns.">
++        {faq.map((f, i) => (
++          <div key={i} className="space-y-2 rounded-lg border p-3">
++            <div className="flex gap-2">
++              <input className={field} maxLength={140} placeholder="Question" value={f.q}
++                onChange={(e) => set("faq", faq.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)))} />
++              <button type="button" onClick={() => set("faq", faq.filter((_, j) => j !== i))} className="rounded p-2 text-red-500 hover:bg-red-50" aria-label="Remove"><Trash2 className="h-4 w-4" /></button>
++            </div>
++            <textarea className={field} rows={2} maxLength={500} placeholder="Answer" value={f.a}
++              onChange={(e) => set("faq", faq.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)))} />
++          </div>
++        ))}
++        <div className="flex flex-wrap gap-2">
++          <Button type="button" variant="outline" size="sm" disabled={faq.length >= 8} onClick={() => set("faq", [...faq, { q: "", a: "" }])}><Plus className="mr-1 h-4 w-4" /> Add question</Button>
++          <Button type="button" variant="outline" size="sm" onClick={() => set("faq", industry.starters.faq.slice(0, 8))}><Sparkles className="mr-1 h-4 w-4" /> Use suggestions</Button>
++        </div>
++      </Card>
++
++      <Card title="9. About us" hint="Your story. Shown on the About page and as a short preview on the home page. Leave blank to use your store description.">
++        <textarea className={field} rows={6} maxLength={2000} placeholder="Tell customers who you are, how you started and what makes your products special…" value={config.aboutStory ?? ""} onChange={(e) => set("aboutStory", e.target.value)} />
++        <p className="text-right text-[11px] text-muted-foreground tabular-nums">{(config.aboutStory ?? "").length}/2000</p>
++      </Card>
++
++      <Card title="10. Social links & footer" hint="Links must start with https://. WhatsApp uses the phone number on your account.">
++        <div className="grid gap-4 sm:grid-cols-2">
++          {(["instagram", "facebook", "youtube", "website"] as const).map((k) => (
++            <Labeled key={k} label={k[0].toUpperCase() + k.slice(1)}>
++              <input className={field} maxLength={300} placeholder="https://…" value={config.social?.[k] ?? ""}
++                onChange={(e) => set("social", { ...config.social, [k]: e.target.value })} />
++            </Labeled>
++          ))}
++        </div>
++        <Labeled label="Footer note" count={config.footerNote?.length} max={160}>
++          <input className={field} maxLength={160} placeholder="e.g. GSTIN, FSSAI licence number, shop timings" value={config.footerNote ?? ""} onChange={(e) => set("footerNote", e.target.value)} />
++        </Labeled>
++      </Card>
++
++      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 px-4 py-3 backdrop-blur md:left-64">
++        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
++          <p className="text-xs text-muted-foreground">Changes go live after you save.</p>
++          <Button onClick={save} disabled={saving}>{saving ? "Saving…" : "Save website"}</Button>
++        </div>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/store-site/SiteProductGrid.tsx b/src/components/store-site/SiteProductGrid.tsx
+new file mode 100644
+index 0000000..26fee42
+--- /dev/null
++++ b/src/components/store-site/SiteProductGrid.tsx
+@@ -0,0 +1,41 @@
++import { ProductCard } from "@/components/product/ProductCard";
++import type { SiteData, SiteProduct } from "@/lib/store-site";
++
++/** Responsive product grid using the seller's per-product card styling. */
++export function SiteProductGrid({ site, products }: { site: SiteData; products: SiteProduct[] }) {
++  return (
++    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
++      {products.map((p) => (
++        <ProductCard
++          key={p.id}
++          id={p.id}
++          productId={p.productId}
++          name={p.name}
++          description={p.description}
++          price={p.price}
++          comparePrice={p.comparePrice}
++          image={p.images[0]}
++          images={p.images}
++          rating={p.rating}
++          reviewCount={p.reviewCount}
++          sellerId={site.sellerId}
++          sellerName={site.storeName}
++          sellerColor={site.colorPrimary}
++          stock={p.stock}
++          isFeatured={p.isFeatured}
++          isBestSeller={p.salesCount > 100}
++          condition={(p.condition ?? undefined) as "ORIGINAL" | "REFURBISHED" | "BOX_OPEN" | undefined}
++          variants={p.variants}
++          cardDesign={p.cardDesign}
++          cardFont={p.cardFont}
++          cardDisplayText={p.cardDisplayText}
++          cardBorderColor={p.cardBorderColor}
++          cardImagePosition={p.cardImagePosition}
++          cardImageAutoSlide={p.cardImageAutoSlide}
++          showVariantsOnCard={p.showVariantsOnCard}
++          buyNowGradient={`linear-gradient(135deg, ${site.colorPrimary}, ${site.colorSecondary})`}
++        />
++      ))}
++    </div>
++  );
++}
+diff --git a/src/components/store-site/StoreSiteShell.tsx b/src/components/store-site/StoreSiteShell.tsx
+new file mode 100644
+index 0000000..c28333d
+--- /dev/null
++++ b/src/components/store-site/StoreSiteShell.tsx
+@@ -0,0 +1,251 @@
++import Image from "next/image";
++import Link from "next/link";
++import { BadgeCheck, PauseCircle, Menu, ShoppingBag, MapPin, Clock, Mail, Instagram, Facebook, Youtube, Globe, MessageCircle } from "lucide-react";
++import type { SiteData, SiteSection } from "@/lib/store-site";
++
++/** Header look per template tone. Full class strings so Tailwind can see them. */
++const HEADER_TONES = {
++  light: {
++    bar: "border-b border-gray-200 bg-white/95 text-gray-900 backdrop-blur",
++    idle: "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
++    active: "text-white",
++    activeStyle: { background: "var(--site-primary)" } as React.CSSProperties,
++    cart: "border-gray-200 text-gray-700 hover:bg-gray-50",
++    menuBtn: "border-gray-200",
++    menuPanel: "border-gray-200 bg-white text-gray-700",
++  },
++  dark: {
++    bar: "border-b border-slate-800 bg-slate-900 text-white",
++    idle: "text-slate-300 hover:bg-white/10 hover:text-white",
++    active: "text-white",
++    activeStyle: { background: "var(--site-primary)" } as React.CSSProperties,
++    cart: "border-slate-700 text-slate-200 hover:bg-white/10",
++    menuBtn: "border-slate-700",
++    menuPanel: "border-slate-700 bg-slate-900 text-slate-200",
++  },
++  brand: {
++    bar: "text-white shadow-md",
++    idle: "text-white/85 hover:bg-white/15 hover:text-white",
++    active: "bg-white text-gray-900",
++    activeStyle: undefined as React.CSSProperties | undefined,
++    cart: "border-white/50 text-white hover:bg-white/15",
++    menuBtn: "border-white/50",
++    menuPanel: "border-gray-200 bg-white text-gray-700",
++  },
++} as const;
++
++const SOCIAL_ICON = { instagram: Instagram, facebook: Facebook, youtube: Youtube, website: Globe } as const;
++const SOCIAL_LABEL = { instagram: "Instagram", facebook: "Facebook", youtube: "YouTube", website: "Website" } as const;
++
++const NAV: Array<{ key: SiteSection; label: string; path: string }> = [
++  { key: "home", label: "Home", path: "" },
++  { key: "shop", label: "Shop", path: "/shop" },
++  { key: "about", label: "About", path: "/about" },
++  { key: "contact", label: "Contact", path: "/contact" },
++];
++
++/**
++ * The seller's own website chrome: sticky header with store navigation and a
++ * footer. Pages render inside it so a store reads as an independent website
++ * instead of a marketplace profile. Colours come from the seller's store
++ * colour via CSS variables, set on the wrapper.
++ */
++export function StoreSiteShell({
++  site,
++  active,
++  children,
++}: {
++  site: SiteData;
++  active: SiteSection;
++  children: React.ReactNode;
++}) {
++  if (site.paused) {
++    return (
++      <div className="flex min-h-screen items-center justify-center bg-white px-4 text-center">
++        <div className="max-w-md space-y-4">
++          {site.logo && (
++            <Image src={site.logo} alt={site.storeName} width={72} height={72} className="mx-auto rounded-2xl border border-gray-200 object-contain" />
++          )}
++          <PauseCircle className="mx-auto h-12 w-12 text-gray-400" />
++          <h1 className="text-xl font-bold">{site.storeName}</h1>
++          <p className="text-sm font-medium text-gray-500">Store temporarily closed</p>
++          <p className="rounded-xl border border-gray-200 bg-gray-50 px-5 py-4 text-sm text-gray-700">
++            {site.paused.message ?? "This store is temporarily unavailable. Please check back soon."}
++          </p>
++        </div>
++      </div>
++    );
++  }
++
++  const base = site.basePath;
++  const year = new Date().getFullYear();
++  const t = site.template;
++  const tone = HEADER_TONES[t.header];
++
++  return (
++    <div
++      className={`flex min-h-screen flex-col text-gray-900 ${t.surface}`}
++      style={
++        {
++          "--site-primary": site.colorPrimary,
++          "--site-secondary": site.colorSecondary,
++        } as React.CSSProperties
++      }
++    >
++      {site.content.announcement && (
++        <div className="px-4 py-2 text-center text-xs font-medium text-white sm:text-sm" style={{ background: "var(--site-primary)" }}>
++          {site.content.announcement.link ? (
++            <Link href={site.content.announcement.link} className="hover:underline">{site.content.announcement.text}</Link>
++          ) : (
++            site.content.announcement.text
++          )}
++        </div>
++      )}
++      <header
++        className={`sticky top-0 z-40 ${tone.bar}`}
++        style={t.header === "brand" ? { background: "linear-gradient(135deg, var(--site-primary), var(--site-secondary))" } : undefined}
++      >
++        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
++          <Link href={base || "/"} className="flex min-w-0 items-center gap-3">
++            {site.logo ? (
++              <Image
++                src={site.logo}
++                alt={`${site.storeName} logo`}
++                width={40}
++                height={40}
++                className="h-10 w-10 rounded-full border border-gray-200 object-cover"
++              />
++            ) : (
++              <span
++                className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold text-white"
++                style={{ background: "var(--site-primary)" }}
++              >
++                {site.storeName.slice(0, 2).toUpperCase()}
++              </span>
++            )}
++            <span className={`truncate text-lg font-semibold ${t.headingFont} ${t.headingStyle}`}>{site.storeName}</span>
++            {site.isVerified && (
++              <BadgeCheck className="hidden h-4 w-4 shrink-0 sm:block" style={t.header === "light" ? { color: "var(--site-primary)" } : undefined} aria-label="Verified seller" />
++            )}
++          </Link>
++
++          <nav className="ml-auto hidden items-center gap-1 md:flex" aria-label="Store">
++            {NAV.map((n) => (
++              <Link
++                key={n.key}
++                href={`${base}${n.path}`}
++                aria-current={active === n.key ? "page" : undefined}
++                className={`${t.buttonRadius} px-4 py-2 text-sm font-medium transition-colors ${
++                  active === n.key ? tone.active : tone.idle
++                }`}
++                style={active === n.key ? tone.activeStyle : undefined}
++              >
++                {n.label}
++              </Link>
++            ))}
++          </nav>
++
++          <Link
++            href="/cart"
++            className={`ml-auto inline-flex items-center gap-2 ${t.buttonRadius} border px-4 py-2 text-sm font-medium md:ml-2 ${tone.cart}`}
++          >
++            <ShoppingBag className="h-4 w-4" />
++            <span className="hidden sm:inline">Cart</span>
++          </Link>
++
++          {/* Mobile menu: native <details>, no client JS needed. */}
++          <details className="relative md:hidden">
++            <summary
++              className={`flex h-10 w-10 cursor-pointer list-none items-center justify-center ${t.buttonRadius} border ${tone.menuBtn} [&::-webkit-details-marker]:hidden`}
++              aria-label="Open menu"
++            >
++              <Menu className="h-5 w-5" />
++            </summary>
++            <div className={`absolute right-0 top-12 w-48 overflow-hidden ${t.cardRadius} border py-1 shadow-xl ${tone.menuPanel}`}>
++              {NAV.map((n) => (
++                <Link
++                  key={n.key}
++                  href={`${base}${n.path}`}
++                  className={`block px-4 py-3 text-sm ${active === n.key ? "font-semibold" : ""}`}
++                  style={active === n.key ? { color: "var(--site-primary)" } : undefined}
++                >
++                  {n.label}
++                </Link>
++              ))}
++            </div>
++          </details>
++        </div>
++      </header>
++
++      <main className="flex-1">{children}</main>
++
++      <footer className={`border-t border-gray-200 ${t.surfaceAlt}`}>
++        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-3">
++          <div>
++            <p className={`text-lg font-semibold ${t.headingFont} ${t.headingStyle}`}>{site.storeName}</p>
++            {site.description && (
++              <p className="mt-2 line-clamp-4 text-sm leading-relaxed text-gray-600">{site.description}</p>
++            )}
++          </div>
++          <div>
++            <p className="text-sm font-semibold uppercase tracking-wider text-gray-500">Explore</p>
++            <ul className="mt-3 space-y-2 text-sm">
++              {NAV.map((n) => (
++                <li key={n.key}>
++                  <Link href={`${base}${n.path}`} className="text-gray-700 hover:underline">
++                    {n.label}
++                  </Link>
++                </li>
++              ))}
++              <li>
++                <Link href="/refund-policy" className="text-gray-700 hover:underline">Returns &amp; refunds</Link>
++              </li>
++            </ul>
++          </div>
++          <div>
++            <p className="text-sm font-semibold uppercase tracking-wider text-gray-500">Visit &amp; contact</p>
++            <ul className="mt-3 space-y-2 text-sm text-gray-700">
++              {site.storeAddress && (
++                <li className="flex gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0" />{site.storeAddress}</li>
++              )}
++              {site.pickupHours && (
++                <li className="flex gap-2"><Clock className="mt-0.5 h-4 w-4 shrink-0" />{site.pickupHours}</li>
++              )}
++              <li className="flex gap-2">
++                <Mail className="mt-0.5 h-4 w-4 shrink-0" />
++                <Link href={`${base}/contact`} className="hover:underline">Get in touch</Link>
++              </li>
++            </ul>
++          </div>
++        </div>
++        {(site.content.social.length > 0 || site.contactPhone) && (
++          <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 pb-8 sm:px-6">
++            <span className="text-sm font-semibold uppercase tracking-wider text-gray-500">Follow</span>
++            {site.content.social.map(({ key, url }) => {
++              const Icon = SOCIAL_ICON[key];
++              return (
++                <a key={key} href={url} target="_blank" rel="noopener noreferrer" aria-label={SOCIAL_LABEL[key]}
++                  className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-300 text-gray-700 hover:bg-white">
++                  <Icon className="h-4 w-4" />
++                </a>
++              );
++            })}
++            {site.contactPhone && (
++              <a href={`https://wa.me/${site.contactPhone}`} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp"
++                className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-300 text-gray-700 hover:bg-white">
++                <MessageCircle className="h-4 w-4" />
++              </a>
++            )}
++          </div>
++        )}
++        {site.content.footerNote && (
++          <p className="mx-auto max-w-7xl px-4 pb-6 text-xs text-gray-500 sm:px-6">{site.content.footerNote}</p>
++        )}
++        <div className="border-t border-gray-200 py-4 text-center text-xs text-gray-500">
++          © {year} {site.storeName} · Secure payments &amp; buyer protection by{" "}
++          <Link href="/" className="font-medium hover:underline">NexCart</Link>
++        </div>
++      </footer>
++    </div>
++  );
++}
+diff --git a/src/components/store-site/icons.ts b/src/components/store-site/icons.ts
+new file mode 100644
+index 0000000..c110e81
+--- /dev/null
++++ b/src/components/store-site/icons.ts
+@@ -0,0 +1,19 @@
++import {
++  BadgeCheck, RotateCcw, ShieldCheck, Truck, Package, Award, Ruler, Wrench, Gem, Sparkles,
++  type LucideIcon,
++} from "lucide-react";
++import type { TrustIcon } from "@/lib/site-industries";
++
++/** Trust-strip icon keys (lib/site-industries.ts) -> lucide icons. */
++export const TRUST_ICONS: Record<TrustIcon, LucideIcon> = {
++  verified: BadgeCheck,
++  returns: RotateCcw,
++  secure: ShieldCheck,
++  delivery: Truck,
++  package: Package,
++  quality: Award,
++  size: Ruler,
++  warranty: Wrench,
++  gem: Gem,
++  sparkle: Sparkles,
++};
+diff --git a/src/components/store-site/pages.tsx b/src/components/store-site/pages.tsx
+new file mode 100644
+index 0000000..d979c3e
+--- /dev/null
++++ b/src/components/store-site/pages.tsx
+@@ -0,0 +1,420 @@
++import Image from "next/image";
++import Link from "next/link";
++import { ArrowRight, BadgeCheck, MapPin, Clock, Phone, MessageCircle, Star, ChevronDown } from "lucide-react";
++import { TRUST_ICONS } from "./icons";
++import { SellerStoreClient } from "@/components/seller/SellerStoreClient";
++import { getSeller, calcBadges } from "@/lib/store-view";
++import { featuredProducts, newArrivals, type SiteData } from "@/lib/store-site";
++import type { HomeSection } from "@/lib/site-templates";
++import { StoreSiteShell } from "./StoreSiteShell";
++import { SiteProductGrid } from "./SiteProductGrid";
++
++function SectionHeading({ title, href, cta, headingClass }: { title: string; href?: string; cta?: string; headingClass: string }) {
++  return (
++    <div className="mb-6 flex items-end justify-between gap-4">
++      <h2 className={headingClass}>{title}</h2>
++      {href && (
++        <Link href={href} className="inline-flex items-center gap-1 text-sm font-semibold hover:underline" style={{ color: "var(--site-primary)" }}>
++          {cta ?? "View all"} <ArrowRight className="h-4 w-4" />
++        </Link>
++      )}
++    </div>
++  );
++}
++
++// ─────────────────────────── Home ───────────────────────────
++function Hero({ site }: { site: SiteData }) {
++  const base = site.basePath;
++  const t = site.template;
++  const gradient = `linear-gradient(135deg, ${site.colorPrimary}, ${site.colorSecondary})`;
++  const h1 = `font-bold leading-tight ${t.headingFont} ${t.headingStyle}`;
++  const ctas = (light: boolean) => (
++    <div className={`mt-8 flex flex-wrap gap-3 ${t.hero === "centered" ? "justify-center" : ""}`}>
++      <Link
++        href={`${base}/shop`}
++        className={`inline-flex items-center gap-2 ${t.buttonRadius} px-7 py-3 text-sm font-semibold shadow-lg transition hover:scale-[1.03] ${light ? "bg-white text-gray-900" : "text-white"}`}
++        style={light ? undefined : { background: "var(--site-primary)" }}
++      >
++        {site.content.heroCtaText} <ArrowRight className="h-4 w-4" />
++      </Link>
++      <Link
++        href={`${base}/contact`}
++        className={`inline-flex items-center ${t.buttonRadius} border px-7 py-3 text-sm font-semibold transition ${light ? "border-white/70 text-white hover:bg-white/10" : "border-gray-300 text-gray-800 hover:bg-gray-100"}`}
++      >
++        Contact us
++      </Link>
++    </div>
++  );
++
++  // Split: text on the left, banner image (or gradient panel) on the right.
++  if (t.hero === "split") {
++    return (
++      <section className={t.surfaceAlt}>
++        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 lg:grid-cols-2 lg:py-20">
++          <div>
++            {site.isVerified && (
++              <span className="mb-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-white" style={{ background: "var(--site-primary)" }}>
++                <BadgeCheck className="h-3.5 w-3.5" /> Verified seller on NexCart
++              </span>
++            )}
++            <h1 className={`text-4xl sm:text-5xl ${h1}`}>{site.content.heroHeadline}</h1>
++            <p className="mt-5 text-lg text-gray-600">{site.content.heroSubtext}</p>
++            {ctas(false)}
++          </div>
++          <div className={`relative aspect-[4/3] overflow-hidden shadow-xl ${t.cardRadius}`} style={{ background: gradient }}>
++            {site.content.heroImage && <Image src={site.content.heroImage} alt="" fill priority sizes="(max-width:1024px) 100vw, 50vw" className="object-cover" />}
++          </div>
++        </div>
++      </section>
++    );
++  }
++
++  // Centered: logo, serif headline, soft background — boutique feel.
++  if (t.hero === "centered") {
++    return (
++      <section className="relative isolate overflow-hidden">
++        {site.content.heroImage && (
++          <>
++            <Image src={site.content.heroImage} alt="" fill priority sizes="100vw" className="-z-20 object-cover" />
++            <div className="absolute inset-0 -z-10 bg-white/80" />
++          </>
++        )}
++        <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 sm:py-28">
++          {site.logo && (
++            <Image src={site.logo} alt="" width={84} height={84} className="mx-auto mb-6 h-20 w-20 rounded-full border border-gray-300 object-cover" />
++          )}
++          {site.isVerified && (
++            <p className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.2em]" style={{ color: "var(--site-primary)" }}>
++              <BadgeCheck className="h-3.5 w-3.5" /> Verified seller
++            </p>
++          )}
++          <h1 className={`text-4xl sm:text-6xl ${h1}`}>{site.content.heroHeadline}</h1>
++          <p className="mx-auto mt-5 max-w-xl text-lg text-gray-600">{site.content.heroSubtext}</p>
++          {ctas(false)}
++        </div>
++      </section>
++    );
++  }
++
++  // Full-bleed (classic and bold): banner or gradient behind white text.
++  return (
++    <section className="relative isolate overflow-hidden text-white" style={{ background: gradient }}>
++      {site.content.heroImage && (
++        <>
++          <Image src={site.content.heroImage} alt="" fill priority sizes="100vw" className="-z-20 object-cover" />
++          <div className="absolute inset-0 -z-10 bg-gradient-to-r from-black/70 via-black/45 to-black/10" />
++        </>
++      )}
++      <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-28 lg:py-36">
++        <div className="max-w-2xl">
++          {site.isVerified && (
++            <span className="mb-4 inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur">
++              <BadgeCheck className="h-3.5 w-3.5" /> Verified seller on NexCart
++            </span>
++          )}
++          <h1 className={`text-4xl sm:text-6xl ${h1}`}>{site.content.heroHeadline}</h1>
++          <p className="mt-5 text-lg text-white/90 sm:text-xl">{site.content.heroSubtext}</p>
++          {ctas(true)}
++        </div>
++      </div>
++    </section>
++  );
++}
++
++export function StoreSiteHome({ site }: { site: SiteData }) {
++  const base = site.basePath;
++  const t = site.template;
++  const featured = featuredProducts(site, 8);
++  const fresh = newArrivals(site, 4).filter((p) => !featured.slice(0, 4).some((f) => f.id === p.id));
++  const heading = `text-2xl font-bold sm:text-3xl ${t.headingFont} ${t.headingStyle}`;
++
++  // Show social proof only when it is real — zeros read as "unproven".
++  const stats: Array<{ label: string; value: string }> = [];
++  if (site.productCount > 0) stats.push({ label: "Products", value: String(site.productCount) });
++  if (site.totalSales >= 1) stats.push({ label: "Orders delivered", value: site.totalSales.toLocaleString("en-IN") });
++  if (site.totalRatings >= 1 && site.rating > 0) stats.push({ label: "Rating", value: `${site.rating.toFixed(1)} ★` });
++  stats.push({ label: "Selling since", value: String(new Date(site.createdAt).getFullYear()) });
++
++  const sections: Record<HomeSection, React.ReactNode> = {
++    trust: (
++      <section key="trust" className="border-y border-gray-200">
++        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-4 py-8 sm:px-6 lg:grid-cols-4">
++          {site.content.trust.map(({ icon, title, text }) => {
++            const Icon = TRUST_ICONS[icon];
++            return (
++            <div key={title} className="flex items-start gap-3">
++              <Icon className="mt-0.5 h-6 w-6 shrink-0" style={{ color: "var(--site-primary)" }} />
++              <div>
++                <p className="text-sm font-semibold">{title}</p>
++                <p className="text-xs leading-relaxed text-gray-500">{text}</p>
++              </div>
++            </div>
++            );
++          })}
++        </div>
++      </section>
++    ),
++
++    categories: site.categories.length > 0 && (
++      <section key="categories" className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
++        <SectionHeading title={site.industry.copy.categoriesTitle} href={`${base}/shop`} headingClass={heading} />
++        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
++          {site.categories.slice(0, 8).map((c) => (
++            <Link key={c.name} href={`${base}/shop?category=${encodeURIComponent(c.name)}`} className={`group relative aspect-[4/3] overflow-hidden bg-gray-100 ${t.cardRadius}`}>
++              {c.image && <Image src={c.image} alt="" fill sizes="(max-width:640px) 50vw, 25vw" className="object-cover transition duration-500 group-hover:scale-105" />}
++              <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
++              <div className="absolute bottom-0 p-4 text-white">
++                <p className={`text-lg font-semibold ${t.headingFont}`}>{c.name}</p>
++                <p className="text-xs text-white/80">{c.count} {c.count === 1 ? "product" : "products"}</p>
++              </div>
++            </Link>
++          ))}
++        </div>
++      </section>
++    ),
++
++    featured: featured.length > 0 && (
++      <section key="featured" className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
++        <SectionHeading title={site.industry.copy.featuredTitle} href={`${base}/shop`} headingClass={heading} />
++        <SiteProductGrid site={site} products={featured} />
++      </section>
++    ),
++
++    collections: site.collections.length > 0 && (
++      <section key="collections" className={`py-14 ${t.surfaceAlt}`}>
++        <div className="mx-auto max-w-7xl px-4 sm:px-6">
++          <SectionHeading title="Collections" headingClass={heading} />
++          <div className="flex gap-6 overflow-x-auto pb-2">
++            {site.collections.map((c) => (
++              <Link key={c.id} href={`${base}/shop`} className="group flex w-28 shrink-0 flex-col items-center gap-3 text-center">
++                <span className="relative h-24 w-24 overflow-hidden rounded-full border-2 bg-white" style={{ borderColor: "var(--site-primary)" }}>
++                  {c.image && <Image src={c.image} alt="" fill sizes="96px" className="object-cover transition group-hover:scale-110" />}
++                </span>
++                <span className="text-sm font-medium">{c.name}</span>
++              </Link>
++            ))}
++          </div>
++        </div>
++      </section>
++    ),
++
++    new: fresh.length > 0 && (
++      <section key="new" className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
++        <SectionHeading title={site.industry.copy.newTitle} href={`${base}/shop`} headingClass={heading} />
++        <SiteProductGrid site={site} products={fresh} />
++      </section>
++    ),
++
++    features: site.content.features.length > 0 && (
++      <section key="features" className={`py-14 ${t.surfaceAlt}`}>
++        <div className="mx-auto max-w-7xl px-4 sm:px-6">
++          <SectionHeading title={site.industry.copy.featuresTitle} headingClass={heading} />
++          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
++            {site.content.features.map((f) => (
++              <div key={f.title} className={`border border-gray-200 bg-white p-6 ${t.cardRadius}`}>
++                <span className="mb-3 block h-1 w-10" style={{ background: "var(--site-primary)" }} />
++                <p className={`text-lg font-semibold ${t.headingFont}`}>{f.title}</p>
++                {f.text && <p className="mt-2 text-sm leading-relaxed text-gray-600">{f.text}</p>}
++              </div>
++            ))}
++          </div>
++        </div>
++      </section>
++    ),
++
++    faq: site.content.faq.length > 0 && (
++      <section key="faq" className="mx-auto max-w-3xl px-4 py-14 sm:px-6">
++        <SectionHeading title="Frequently asked questions" headingClass={heading} />
++        <div className="space-y-3">
++          {site.content.faq.map((f) => (
++            <details key={f.q} className={`group border border-gray-200 bg-white px-5 py-4 ${t.cardRadius}`}>
++              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium [&::-webkit-details-marker]:hidden">
++                {f.q}
++                <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
++              </summary>
++              <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-gray-600">{f.a}</p>
++            </details>
++          ))}
++        </div>
++      </section>
++    ),
++
++    about: (
++      <section key="about" className="border-t border-gray-200 py-16">
++        <div className="mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:items-center">
++          <div>
++            <h2 className={heading}>About {site.storeName}</h2>
++            <p className="mt-4 line-clamp-5 leading-relaxed text-gray-600">
++              {site.content.aboutStory || `${site.storeName} is an independent seller on NexCart.`}
++            </p>
++            <Link href={`${base}/about`} className="mt-6 inline-flex items-center gap-1 font-semibold hover:underline" style={{ color: "var(--site-primary)" }}>
++              Our story <ArrowRight className="h-4 w-4" />
++            </Link>
++          </div>
++          <dl className="grid grid-cols-2 gap-4">
++            {stats.map((s) => (
++              <div key={s.label} className={`border border-gray-200 p-6 text-center ${t.cardRadius}`}>
++                <dd className={`text-3xl font-bold ${t.headingFont}`} style={{ color: "var(--site-primary)" }}>{s.value}</dd>
++                <dt className="mt-1 text-sm text-gray-500">{s.label}</dt>
++              </div>
++            ))}
++          </dl>
++        </div>
++      </section>
++    ),
++  };
++
++  return (
++    <StoreSiteShell site={site} active="home">
++      <Hero site={site} />
++      {t.sections.map((key) => sections[key])}
++    </StoreSiteShell>
++  );
++}
++
++// ─────────────────────────── Shop ───────────────────────────
++/**
++ * The full catalogue (search, filters, sort, collections, offers, quick view)
++ * is the existing SellerStoreClient. Private seller columns are stripped
++ * before it is serialised into the page.
++ */
++export async function StoreSiteShop({
++  site,
++  sellerId,
++  initialCategory,
++}: {
++  site: SiteData;
++  sellerId: string;
++  initialCategory?: string;
++}) {
++  const data = await getSeller(sellerId);
++  if (!data) return null;
++  const { collections, ...seller } = data;
++  // eslint-disable-next-line @typescript-eslint/no-unused-vars
++  const { walletBalance, gstin, userId, state, ...publicSeller } = seller;
++  const categories = Array.from(
++    new Set(seller.products.map((p) => p.category?.name).filter(Boolean))
++  ) as string[];
++
++  return (
++    <StoreSiteShell site={site} active="shop">
++      <SellerStoreClient
++        seller={{ ...publicSeller, highlights: seller.highlights ?? [] }}
++        categories={categories}
++        collections={collections}
++        badges={calcBadges(seller)}
++        initialCategory={initialCategory && categories.includes(initialCategory) ? initialCategory : undefined}
++        embedded
++      />
++    </StoreSiteShell>
++  );
++}
++
++// ─────────────────────────── About ───────────────────────────
++export function StoreSiteAbout({ site }: { site: SiteData }) {
++  const t = site.template;
++  const since = new Date(site.createdAt).getFullYear();
++  return (
++    <StoreSiteShell site={site} active="about">
++      <section className="py-16 text-white" style={{ background: `linear-gradient(135deg, ${site.colorPrimary}, ${site.colorSecondary})` }}>
++        <div className="mx-auto max-w-4xl px-4 text-center sm:px-6">
++          <h1 className={`text-4xl font-bold sm:text-5xl ${t.headingFont} ${t.headingStyle}`}>About {site.storeName}</h1>
++          <p className="mt-3 text-white/85">Selling on NexCart since {since}</p>
++        </div>
++      </section>
++
++      <section className="mx-auto max-w-3xl px-4 py-14 sm:px-6">
++        <h2 className="text-2xl font-bold">Our story</h2>
++        <p className="mt-4 whitespace-pre-line leading-relaxed text-gray-700">
++          {site.content.aboutStory || `${site.storeName} is an independent seller on NexCart, offering ${site.productCount} products.`}
++        </p>
++
++        {site.highlights.length > 0 && (
++          <>
++            <h2 className="mt-12 text-2xl font-bold">Why shop with us</h2>
++            <ul className="mt-4 grid gap-3 sm:grid-cols-2">
++              {site.highlights.map((h) => (
++                <li key={h} className="flex gap-3 rounded-xl border border-gray-200 p-4 text-sm">
++                  <Star className="mt-0.5 h-4 w-4 shrink-0" style={{ color: "var(--site-primary)" }} />
++                  {h}
++                </li>
++              ))}
++            </ul>
++          </>
++        )}
++
++        <div className="mt-12 grid gap-4 sm:grid-cols-2">
++          {site.content.trust.map(({ icon, title, text }) => {
++            const Icon = TRUST_ICONS[icon];
++            return (
++              <div key={title} className={`flex gap-3 bg-gray-50 p-4 ${t.cardRadius}`}>
++                <Icon className="h-5 w-5 shrink-0" style={{ color: "var(--site-primary)" }} />
++                <div>
++                  <p className="text-sm font-semibold">{title}</p>
++                  <p className="text-xs text-gray-500">{text}</p>
++                </div>
++              </div>
++            );
++          })}
++        </div>
++
++        <div className="mt-12 text-center">
++          <Link href={`${site.basePath}/shop`} className={`inline-flex items-center gap-2 px-7 py-3 text-sm font-semibold text-white ${t.buttonRadius}`} style={{ background: "var(--site-primary)" }}>
++            Browse the shop <ArrowRight className="h-4 w-4" />
++          </Link>
++        </div>
++      </section>
++    </StoreSiteShell>
++  );
++}
++
++// ─────────────────────────── Contact ───────────────────────────
++export function StoreSiteContact({ site }: { site: SiteData }) {
++  const t = site.template;
++  const phone = site.contactPhone;
++  const maps = site.storeAddress ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.storeAddress)}` : null;
++  const card = `flex items-start gap-4 border border-gray-200 p-6 ${t.cardRadius}`;
++
++  return (
++    <StoreSiteShell site={site} active="contact">
++      <section className="py-16 text-white" style={{ background: `linear-gradient(135deg, ${site.colorPrimary}, ${site.colorSecondary})` }}>
++        <div className="mx-auto max-w-4xl px-4 text-center sm:px-6">
++          <h1 className={`text-4xl font-bold sm:text-5xl ${t.headingFont} ${t.headingStyle}`}>Contact us</h1>
++          <p className="mt-3 text-white/85">Questions about an order or a product? We&apos;re happy to help.</p>
++        </div>
++      </section>
++
++      <section className="mx-auto grid max-w-4xl gap-4 px-4 py-14 sm:grid-cols-2 sm:px-6">
++        {phone && (
++          <a href={`tel:+${phone}`} className={card}>
++            <Phone className="h-6 w-6 shrink-0" style={{ color: "var(--site-primary)" }} />
++            <div><p className="font-semibold">Call</p><p className="text-sm text-gray-600">+{phone}</p></div>
++          </a>
++        )}
++        {phone && (
++          <a href={`https://wa.me/${phone}`} target="_blank" rel="noopener noreferrer" className={card}>
++            <MessageCircle className="h-6 w-6 shrink-0" style={{ color: "var(--site-primary)" }} />
++            <div><p className="font-semibold">WhatsApp</p><p className="text-sm text-gray-600">Chat with the store</p></div>
++          </a>
++        )}
++        {site.storeAddress && (
++          <a href={maps ?? undefined} target="_blank" rel="noopener noreferrer" className={card}>
++            <MapPin className="h-6 w-6 shrink-0" style={{ color: "var(--site-primary)" }} />
++            <div><p className="font-semibold">Visit</p><p className="text-sm text-gray-600">{site.storeAddress}</p></div>
++          </a>
++        )}
++        {site.pickupHours && (
++          <div className={card}>
++            <Clock className="h-6 w-6 shrink-0" style={{ color: "var(--site-primary)" }} />
++            <div><p className="font-semibold">Opening hours</p><p className="text-sm text-gray-600">{site.pickupHours}</p></div>
++          </div>
++        )}
++        {!phone && !site.storeAddress && !site.pickupHours && (
++          <p className="col-span-full text-center text-gray-500">
++            This store has not added contact details yet. You can message the seller from any product page.
++          </p>
++        )}
++      </section>
++    </StoreSiteShell>
++  );
++}
+diff --git a/src/lib/site-config.ts b/src/lib/site-config.ts
+new file mode 100644
+index 0000000..3da563b
+--- /dev/null
++++ b/src/lib/site-config.ts
+@@ -0,0 +1,118 @@
++/**
++ * Per-seller website customisation, stored as JSON in `Seller.siteConfig`.
++ *
++ * Layered on top of the seller's template and business type
++ * (lib/site-templates.ts, lib/site-industries.ts): every field is optional,
++ * and anything the seller has not set falls back to those defaults, so an
++ * empty / missing config is always valid.
++ *
++ * Validation is strict on write (the profile API) and forgiving on read
++ * (`parseSiteConfig` drops an invalid blob to `{}` instead of throwing), so a
++ * bad row can never take a public storefront down.
++ */
++import { z } from "zod";
++import { HOME_SECTIONS, type HomeSection } from "@/lib/site-templates";
++
++export const HEADING_FONTS = ["default", "sans", "serif", "display", "poppins", "montserrat"] as const;
++export const BUTTON_SHAPES = ["default", "pill", "rounded", "square"] as const;
++
++/** Tailwind classes (literal strings so the JIT can see them). */
++export const HEADING_FONT_CLASS: Record<Exclude<(typeof HEADING_FONTS)[number], "default">, string> = {
++  sans: "font-sans",
++  serif: "font-serif",
++  display: "font-display",
++  poppins: "font-poppins",
++  montserrat: "font-montserrat",
++};
++export const BUTTON_SHAPE_CLASS: Record<Exclude<(typeof BUTTON_SHAPES)[number], "default">, string> = {
++  pill: "rounded-full",
++  rounded: "rounded-lg",
++  square: "rounded-none",
++};
++
++// Only plain web links — never javascript:, data:, etc.
++const httpUrl = z
++  .string()
++  .trim()
++  .max(300)
++  .regex(/^https?:\/\/[^\s]+$/i, "Must be a link starting with http:// or https://");
++
++const optionalUrl = httpUrl.optional().or(z.literal(""));
++
++export const siteConfigSchema = z.object({
++  heroHeadline: z.string().trim().max(80).optional(),
++  heroSubtext: z.string().trim().max(200).optional(),
++  heroCtaText: z.string().trim().max(24).optional(),
++  heroImage: optionalUrl,
++
++  announcement: z
++    .object({
++      enabled: z.boolean(),
++      text: z.string().trim().max(140),
++      // A site path ("/handle/shop") or a web link — never javascript:, data:, etc.
++      link: z
++        .string()
++        .trim()
++        .max(200)
++        .regex(/^(\/(?!\/)|https?:\/\/)[^\s]*$/, "Must be a site path like /shop or a link starting with https://")
++        .optional()
++        .or(z.literal("")),
++    })
++    .optional(),
++
++  headingFont: z.enum(HEADING_FONTS).optional(),
++  buttonShape: z.enum(BUTTON_SHAPES).optional(),
++
++  /** Full ordering of the Home sections. Missing keys are appended in template order. */
++  sectionOrder: z.array(z.enum(HOME_SECTIONS)).max(HOME_SECTIONS.length).optional(),
++  hiddenSections: z.array(z.enum(HOME_SECTIONS)).max(HOME_SECTIONS.length).optional(),
++
++  features: z
++    .array(z.object({ title: z.string().trim().min(1).max(40), text: z.string().trim().max(140) }))
++    .max(6)
++    .optional(),
++  faq: z
++    .array(z.object({ q: z.string().trim().min(1).max(140), a: z.string().trim().min(1).max(500) }))
++    .max(8)
++    .optional(),
++
++  aboutStory: z.string().trim().max(2000).optional(),
++  footerNote: z.string().trim().max(160).optional(),
++
++  social: z
++    .object({
++      instagram: optionalUrl,
++      facebook: optionalUrl,
++      youtube: optionalUrl,
++      website: optionalUrl,
++    })
++    .optional(),
++});
++
++export type SiteConfig = z.infer<typeof siteConfigSchema>;
++
++/** Read a stored blob; anything invalid becomes an empty config. */
++export function parseSiteConfig(raw: unknown): SiteConfig {
++  if (!raw || typeof raw !== "object") return {};
++  const parsed = siteConfigSchema.safeParse(raw);
++  return parsed.success ? parsed.data : {};
++}
++
++/**
++ * Final section order: the seller's order (if any) first, then any sections
++ * the template lists that the seller's order left out, then hidden ones removed.
++ */
++export function orderSections(
++  templateOrder: HomeSection[],
++  config: Pick<SiteConfig, "sectionOrder" | "hiddenSections">
++): HomeSection[] {
++  const hidden = new Set(config.hiddenSections ?? []);
++  const seen = new Set<HomeSection>();
++  const out: HomeSection[] = [];
++  for (const key of [...(config.sectionOrder ?? []), ...templateOrder]) {
++    if (seen.has(key)) continue;
++    seen.add(key);
++    if (!hidden.has(key)) out.push(key);
++  }
++  return out;
++}
+diff --git a/src/lib/site-industries.ts b/src/lib/site-industries.ts
+new file mode 100644
+index 0000000..6faaefa
+--- /dev/null
++++ b/src/lib/site-industries.ts
+@@ -0,0 +1,288 @@
++/**
++ * Business types ("industries") and what each one gets by default.
++ *
++ * A seller picks a business type when registering (and can change it in
++ * Dashboard → Website). It decides, until the seller overrides it:
++ *   - the default website template (so a clothing store, a pickle shop and an
++ *     electronics store look different from day one),
++ *   - the default accent colour (used only while the seller has not chosen a
++ *     Page Colour),
++ *   - the wording of the Home page (button label, section titles),
++ *   - which reassurance points are shown in the trust strip.
++ *
++ * Defaults only state things that are true of every NexCart seller (verified
++ * account, secure Razorpay checkout, tracked delivery, the returns policy).
++ * Product claims such as "no preservatives" or "handmade" are NEVER
++ * pre-filled — sellers add those themselves via the Website editor, where
++ * `starters` offers one-click editable suggestions.
++ *
++ * Pure and dependency-free (shared by server, client and zod schemas).
++ */
++import type { SiteTemplateId } from "@/lib/site-templates";
++
++export const BUSINESS_TYPES = [
++  "fashion",
++  "food",
++  "electronics",
++  "jewellery",
++  "beauty",
++  "home",
++  "general",
++] as const;
++export type BusinessType = (typeof BUSINESS_TYPES)[number];
++
++/** Keys map to lucide icons in components/store-site/icons.ts. */
++export type TrustIcon =
++  | "verified"
++  | "returns"
++  | "secure"
++  | "delivery"
++  | "package"
++  | "quality"
++  | "size"
++  | "warranty"
++  | "gem"
++  | "sparkle";
++
++export interface TrustItem {
++  icon: TrustIcon;
++  title: string;
++  text: string;
++}
++
++export interface IndustryPreset {
++  id: BusinessType;
++  label: string;
++  examples: string;
++  template: SiteTemplateId;
++  /** storeColor-format accent ("#rrggbb" or "#rrggbb,#rrggbb"), used until the seller sets their own. */
++  accent: string;
++  copy: {
++    ctaLabel: string;
++    featuredTitle: string;
++    categoriesTitle: string;
++    newTitle: string;
++    featuresTitle: string;
++    tagline: (storeName: string) => string;
++  };
++  trust: TrustItem[];
++  /** Editable one-click suggestions offered in the editor. NOT shown on the site until the seller adds them. */
++  starters: {
++    features: Array<{ title: string; text: string }>;
++    faq: Array<{ q: string; a: string }>;
++  };
++}
++
++const T = {
++  verified: { icon: "verified", title: "Verified seller", text: "Store checked by NexCart" } as TrustItem,
++  secure: { icon: "secure", title: "Secure payment", text: "Protected checkout via Razorpay" } as TrustItem,
++  delivery: { icon: "delivery", title: "Tracked delivery", text: "Follow your order every step" } as TrustItem,
++  returns: { icon: "returns", title: "Easy returns", text: "See our returns policy for eligible items" } as TrustItem,
++};
++
++export const INDUSTRIES: Record<BusinessType, IndustryPreset> = {
++  fashion: {
++    id: "fashion",
++    label: "Fashion & clothing",
++    examples: "Sarees, kurtas, western wear, footwear, bags",
++    template: "boutique",
++    accent: "#9f1239,#be123c",
++    copy: {
++      ctaLabel: "Shop the collection",
++      featuredTitle: "Trending styles",
++      categoriesTitle: "Shop by category",
++      newTitle: "New arrivals",
++      featuresTitle: "Why you'll love us",
++      tagline: (n) => `Discover the latest fashion from ${n}.`,
++    },
++    trust: [T.returns, T.secure, T.delivery, T.verified],
++    starters: {
++      features: [
++        { title: "Fresh designs", text: "New styles added regularly." },
++        { title: "Size guidance", text: "Message us and we'll help you pick the right size." },
++        { title: "Gift ready", text: "Ask us about gifting options." },
++      ],
++      faq: [
++        { q: "How do I choose my size?", a: "Check the size details on each product page, or contact us and we'll help you choose." },
++        { q: "Can I return or exchange an item?", a: "Eligible items can be returned within the return window. See our returns policy for details." },
++        { q: "How long does delivery take?", a: "Delivery time depends on your pincode. You can check it on the product page." },
++      ],
++    },
++  },
++  food: {
++    id: "food",
++    label: "Food & groceries",
++    examples: "Pickles, sweets, snacks, spices, tea, homemade foods",
++    template: "fresh",
++    accent: "#b45309,#d97706",
++    copy: {
++      ctaLabel: "Order now",
++      featuredTitle: "Our bestsellers",
++      categoriesTitle: "Browse our range",
++      newTitle: "Freshly added",
++      featuresTitle: "What makes us special",
++      tagline: (n) => `Authentic flavours from ${n}, delivered to your door.`,
++    },
++    trust: [{ icon: "package", title: "Carefully packed", text: "Packed to arrive in good condition" }, T.secure, T.delivery, T.verified],
++    starters: {
++      features: [
++        { title: "Traditional recipes", text: "Made the way it has always been made." },
++        { title: "Small batches", text: "Prepared in small batches for consistent taste." },
++        { title: "Quality ingredients", text: "Carefully chosen ingredients in every jar." },
++      ],
++      faq: [
++        { q: "What is the shelf life?", a: "The shelf life is printed on every pack. Store as directed on the label." },
++        { q: "How should I store it?", a: "Keep it in a cool, dry place and use a clean, dry spoon each time." },
++        { q: "What if my order arrives damaged?", a: "Contact us with a photo as soon as it arrives and we'll sort it out." },
++      ],
++    },
++  },
++  electronics: {
++    id: "electronics",
++    label: "Electronics & gadgets",
++    examples: "Phones, accessories, audio, appliances, computers",
++    template: "modern",
++    accent: "#1d4ed8,#2563eb",
++    copy: {
++      ctaLabel: "Shop deals",
++      featuredTitle: "Top picks",
++      categoriesTitle: "Shop by category",
++      newTitle: "Just launched",
++      featuresTitle: "Why buy from us",
++      tagline: (n) => `Gadgets and accessories from ${n}.`,
++    },
++    trust: [T.secure, T.verified, T.returns, T.delivery],
++    starters: {
++      features: [
++        { title: "Warranty support", text: "Ask us about warranty on any product." },
++        { title: "Clear specifications", text: "Full specs listed on every product page." },
++        { title: "Fast dispatch", text: "Orders are processed quickly." },
++      ],
++      faq: [
++        { q: "Is there a warranty?", a: "Warranty details are mentioned on each product page. Contact us if you need help." },
++        { q: "Do you provide a GST invoice?", a: "Yes, a GST invoice is available for your order." },
++        { q: "What if the product is faulty?", a: "Contact us right away. Eligible items can be returned within the return window." },
++      ],
++    },
++  },
++  jewellery: {
++    id: "jewellery",
++    label: "Jewellery & accessories",
++    examples: "Gold-plated, silver, imitation, watches, gifts",
++    template: "luxe",
++    accent: "#a16207,#ca8a04",
++    copy: {
++      ctaLabel: "Explore the collection",
++      featuredTitle: "Signature pieces",
++      categoriesTitle: "Shop by style",
++      newTitle: "New in",
++      featuresTitle: "The details",
++      tagline: (n) => `Jewellery and accessories from ${n}.`,
++    },
++    trust: [{ icon: "gem", title: "Gift ready", text: "Perfect for special occasions" }, T.secure, T.delivery, T.verified],
++    starters: {
++      features: [
++        { title: "Careful packaging", text: "Every piece is packed with care." },
++        { title: "Occasion pieces", text: "Styles for weddings, festivals and everyday wear." },
++        { title: "Care guide", text: "Ask us how to keep your jewellery looking new." },
++      ],
++      faq: [
++        { q: "How do I care for my jewellery?", a: "Store it dry, away from perfume and water, and wipe it with a soft cloth." },
++        { q: "Can I return an item?", a: "Eligible items can be returned within the return window. See our returns policy." },
++        { q: "Do you offer gift packing?", a: "Message us before ordering and we'll tell you what we can do." },
++      ],
++    },
++  },
++  beauty: {
++    id: "beauty",
++    label: "Beauty & personal care",
++    examples: "Skincare, makeup, hair care, fragrance",
++    template: "boutique",
++    accent: "#be185d,#db2777",
++    copy: {
++      ctaLabel: "Shop beauty",
++      featuredTitle: "Bestsellers",
++      categoriesTitle: "Shop by category",
++      newTitle: "New in",
++      featuresTitle: "Why choose us",
++      tagline: (n) => `Beauty and personal care from ${n}.`,
++    },
++    trust: [{ icon: "sparkle", title: "Carefully packed", text: "Packed to arrive in good condition" }, T.secure, T.delivery, T.verified],
++    starters: {
++      features: [
++        { title: "Ingredient details", text: "Ingredients are listed on each product page." },
++        { title: "Skin-type guidance", text: "Message us and we'll help you pick what suits you." },
++        { title: "Sealed packs", text: "Products are dispatched in sealed packaging." },
++      ],
++      faq: [
++        { q: "Is this suitable for my skin type?", a: "Check the product details, or contact us and we'll guide you." },
++        { q: "What is the expiry date?", a: "The expiry or best-before date is printed on every pack." },
++        { q: "Can I return an opened product?", a: "Please read our returns policy for what is eligible." },
++      ],
++    },
++  },
++  home: {
++    id: "home",
++    label: "Home & living",
++    examples: "Decor, furniture, kitchenware, furnishings",
++    template: "classic",
++    accent: "#0f766e,#14b8a6",
++    copy: {
++      ctaLabel: "Shop home",
++      featuredTitle: "Featured for your home",
++      categoriesTitle: "Shop by room",
++      newTitle: "New arrivals",
++      featuresTitle: "Why choose us",
++      tagline: (n) => `Home and living essentials from ${n}.`,
++    },
++    trust: [T.verified, T.secure, T.delivery, T.returns],
++    starters: {
++      features: [
++        { title: "Made to last", text: "Practical pieces for everyday living." },
++        { title: "Clear dimensions", text: "Sizes are listed on every product page." },
++        { title: "Safe packing", text: "Packed to protect your order in transit." },
++      ],
++      faq: [
++        { q: "What are the dimensions?", a: "Dimensions are listed on each product page." },
++        { q: "Is assembly required?", a: "If assembly is needed, it's mentioned on the product page." },
++        { q: "What if my order arrives damaged?", a: "Contact us with photos right away and we'll help." },
++      ],
++    },
++  },
++  general: {
++    id: "general",
++    label: "Other / general store",
++    examples: "A bit of everything",
++    template: "classic",
++    accent: "#111827",
++    copy: {
++      ctaLabel: "Shop now",
++      featuredTitle: "Featured products",
++      categoriesTitle: "Shop by category",
++      newTitle: "New arrivals",
++      featuresTitle: "Why shop with us",
++      tagline: (n) => `Shop the latest from ${n}.`,
++    },
++    trust: [T.verified, T.returns, T.secure, T.delivery],
++    starters: {
++      features: [
++        { title: "Quality you can trust", text: "Every product is checked before dispatch." },
++        { title: "Friendly support", text: "Message us any time with questions." },
++        { title: "Quick dispatch", text: "Orders are processed promptly." },
++      ],
++      faq: [
++        { q: "How long does delivery take?", a: "Delivery time depends on your pincode. You can check it on the product page." },
++        { q: "Can I return an item?", a: "Eligible items can be returned within the return window. See our returns policy." },
++        { q: "How can I contact the store?", a: "Use the Contact page and we'll get back to you." },
++      ],
++    },
++  },
++};
++
++export function isBusinessType(v: unknown): v is BusinessType {
++  return typeof v === "string" && (BUSINESS_TYPES as readonly string[]).includes(v);
++}
++
++export function resolveIndustry(raw: string | null | undefined): IndustryPreset {
++  return INDUSTRIES[isBusinessType(raw) ? raw : "general"];
++}
+diff --git a/src/lib/site-templates.test.ts b/src/lib/site-templates.test.ts
+new file mode 100644
+index 0000000..9f02540
+--- /dev/null
++++ b/src/lib/site-templates.test.ts
+@@ -0,0 +1,79 @@
++import { describe, it, expect } from "vitest";
++import {
++  DEFAULT_SITE_TEMPLATE,
++  HOME_SECTIONS,
++  SITE_TEMPLATE_IDS,
++  SITE_TEMPLATES,
++  isSiteTemplateId,
++  resolveSiteTemplate,
++} from "./site-templates";
++import { BUSINESS_TYPES, INDUSTRIES, resolveIndustry } from "./site-industries";
++import { orderSections, parseSiteConfig, siteConfigSchema } from "./site-config";
++
++describe("site templates", () => {
++  it("falls back to the default for null, empty and unknown ids", () => {
++    for (const raw of [null, undefined, "", "nope", "CLASSIC"]) {
++      expect(resolveSiteTemplate(raw).id).toBe(DEFAULT_SITE_TEMPLATE);
++    }
++  });
++
++  it("resolves every known id to itself", () => {
++    for (const id of SITE_TEMPLATE_IDS) {
++      expect(isSiteTemplateId(id)).toBe(true);
++      expect(resolveSiteTemplate(id).id).toBe(id);
++    }
++  });
++
++  it("lists every home section exactly once in every template", () => {
++    for (const id of SITE_TEMPLATE_IDS) {
++      expect([...SITE_TEMPLATES[id].sections].sort()).toEqual([...HOME_SECTIONS].sort());
++    }
++  });
++});
++
++describe("industries", () => {
++  it("maps every business type to a real template with 4 trust points", () => {
++    for (const id of BUSINESS_TYPES) {
++      expect(isSiteTemplateId(INDUSTRIES[id].template)).toBe(true);
++      expect(INDUSTRIES[id].trust).toHaveLength(4);
++    }
++  });
++
++  it("treats a missing or unknown business type as general", () => {
++    expect(resolveIndustry(null).id).toBe("general");
++    expect(resolveIndustry("pickles").id).toBe("general");
++  });
++
++  it("gives clothing, food and electronics different templates", () => {
++    const t = new Set([INDUSTRIES.fashion.template, INDUSTRIES.food.template, INDUSTRIES.electronics.template]);
++    expect(t.size).toBe(3);
++  });
++});
++
++describe("site config", () => {
++  it("accepts an empty config", () => {
++    expect(siteConfigSchema.safeParse({}).success).toBe(true);
++  });
++
++  it("rejects javascript: links in social, hero image and announcement", () => {
++    expect(siteConfigSchema.safeParse({ social: { instagram: "javascript:alert(1)" } }).success).toBe(false);
++    expect(siteConfigSchema.safeParse({ heroImage: "data:text/html,x" }).success).toBe(false);
++    expect(siteConfigSchema.safeParse({ announcement: { enabled: true, text: "x", link: "javascript:alert(1)" } }).success).toBe(false);
++    expect(siteConfigSchema.safeParse({ announcement: { enabled: true, text: "x", link: "//evil.com" } }).success).toBe(false);
++  });
++
++  it("accepts site paths and https links", () => {
++    expect(siteConfigSchema.safeParse({ announcement: { enabled: true, text: "x", link: "/shop" } }).success).toBe(true);
++    expect(siteConfigSchema.safeParse({ social: { instagram: "https://instagram.com/x" } }).success).toBe(true);
++  });
++
++  it("turns invalid stored data into an empty config instead of throwing", () => {
++    expect(parseSiteConfig({ headingFont: "comic-sans" })).toEqual({});
++    expect(parseSiteConfig(null)).toEqual({});
++  });
++
++  it("orders sections: seller order first, then template order, minus hidden", () => {
++    const out = orderSections(["trust", "featured", "about"], { sectionOrder: ["about"], hiddenSections: ["trust"] });
++    expect(out).toEqual(["about", "featured"]);
++  });
++});
+diff --git a/src/lib/site-templates.ts b/src/lib/site-templates.ts
+new file mode 100644
+index 0000000..194f807
+--- /dev/null
++++ b/src/lib/site-templates.ts
+@@ -0,0 +1,170 @@
++/**
++ * Seller website templates.
++ *
++ * A template is a bundle of design tokens that the store-site components
++ * (components/store-site/*) read to change the look and layout of a seller's
++ * website: hero layout, heading font, corner radius, header tone, surface
++ * colour and the default order of the Home page sections. The seller's own
++ * store colour (Seller.storeColor) still drives the accent in every template.
++ *
++ * Which template a store gets, in priority order:
++ *   1. Seller.siteTemplate — the seller's explicit pick (Dashboard → Website)
++ *   2. the default template of the seller's business type (see
++ *      lib/site-industries.ts) — so a clothing store, a pickle shop and an
++ *      electronics store each look different from the moment they register
++ *   3. "classic"
++ *
++ * Sellers can then override fonts, button shape, section order/visibility and
++ * all copy on top of the template — see lib/site-config.ts.
++ *
++ * Pure and dependency-free: safe to import from server code, client code and
++ * zod schemas alike. Class strings are written out in full on purpose —
++ * Tailwind only generates CSS for literal strings it can see in the content
++ * globs (src/lib is included in tailwind.config.ts).
++ */
++
++export const SITE_TEMPLATE_IDS = ["classic", "modern", "boutique", "bold", "fresh", "luxe"] as const;
++export type SiteTemplateId = (typeof SITE_TEMPLATE_IDS)[number];
++
++export type HeroLayout = "fullbleed" | "split" | "centered";
++export type HeaderTone = "light" | "dark" | "brand";
++
++export const HOME_SECTIONS = [
++  "trust",
++  "categories",
++  "featured",
++  "collections",
++  "new",
++  "features",
++  "faq",
++  "about",
++] as const;
++export type HomeSection = (typeof HOME_SECTIONS)[number];
++
++export interface SiteTemplate {
++  id: SiteTemplateId;
++  name: string;
++  tagline: string;
++  hero: HeroLayout;
++  header: HeaderTone;
++  /** Page background behind every section. */
++  surface: string;
++  /** Alternate band background (collections, footer). */
++  surfaceAlt: string;
++  /** Hex of `surface`, only used by the settings-page wireframe preview. */
++  previewSurface: string;
++  /** Tailwind font family class applied to headings. */
++  headingFont: string;
++  /** Extra heading classes (case, tracking). */
++  headingStyle: string;
++  /** Radius for buttons and nav pills. */
++  buttonRadius: string;
++  /** Radius for tiles and info cards. */
++  cardRadius: string;
++  /** Default order of the Home page sections after the hero. */
++  sections: HomeSection[];
++}
++
++export const SITE_TEMPLATES: Record<SiteTemplateId, SiteTemplate> = {
++  classic: {
++    id: "classic",
++    name: "Classic",
++    tagline: "Full-width hero, rounded buttons. The familiar default.",
++    hero: "fullbleed",
++    header: "light",
++    surface: "bg-white",
++    surfaceAlt: "bg-gray-50",
++    previewSurface: "#ffffff",
++    headingFont: "font-sans",
++    headingStyle: "tracking-tight",
++    buttonRadius: "rounded-full",
++    cardRadius: "rounded-2xl",
++    sections: ["trust", "categories", "featured", "collections", "new", "features", "about", "faq"],
++  },
++  modern: {
++    id: "modern",
++    name: "Modern",
++    tagline: "Split hero with a dark header and clean, squared edges.",
++    hero: "split",
++    header: "dark",
++    surface: "bg-white",
++    surfaceAlt: "bg-slate-50",
++    previewSurface: "#ffffff",
++    headingFont: "font-display",
++    headingStyle: "tracking-tight",
++    buttonRadius: "rounded-md",
++    cardRadius: "rounded-lg",
++    sections: ["featured", "categories", "trust", "new", "features", "collections", "about", "faq"],
++  },
++  boutique: {
++    id: "boutique",
++    name: "Boutique",
++    tagline: "Elegant serif headings on a warm cream background.",
++    hero: "centered",
++    header: "light",
++    surface: "bg-[#fbf7f1]",
++    surfaceAlt: "bg-[#f4ede2]",
++    previewSurface: "#fbf7f1",
++    headingFont: "font-serif",
++    headingStyle: "tracking-normal",
++    buttonRadius: "rounded-none",
++    cardRadius: "rounded-sm",
++    sections: ["collections", "featured", "categories", "new", "features", "about", "faq", "trust"],
++  },
++  bold: {
++    id: "bold",
++    name: "Bold",
++    tagline: "Brand-coloured header and big uppercase headlines.",
++    hero: "fullbleed",
++    header: "brand",
++    surface: "bg-white",
++    surfaceAlt: "bg-gray-100",
++    previewSurface: "#ffffff",
++    headingFont: "font-display",
++    headingStyle: "uppercase tracking-wide",
++    buttonRadius: "rounded-lg",
++    cardRadius: "rounded-xl",
++    sections: ["categories", "featured", "new", "collections", "features", "trust", "about", "faq"],
++  },
++  fresh: {
++    id: "fresh",
++    name: "Fresh",
++    tagline: "Warm, friendly and rounded. Made for food and everyday goods.",
++    hero: "split",
++    header: "light",
++    surface: "bg-[#fffbf2]",
++    surfaceAlt: "bg-[#fdf1dc]",
++    previewSurface: "#fffbf2",
++    headingFont: "font-poppins",
++    headingStyle: "tracking-tight",
++    buttonRadius: "rounded-full",
++    cardRadius: "rounded-3xl",
++    sections: ["featured", "features", "categories", "trust", "new", "collections", "about", "faq"],
++  },
++  luxe: {
++    id: "luxe",
++    name: "Luxe",
++    tagline: "Dark header, spaced serif capitals and sharp edges for premium goods.",
++    hero: "centered",
++    header: "dark",
++    surface: "bg-white",
++    surfaceAlt: "bg-stone-100",
++    previewSurface: "#ffffff",
++    headingFont: "font-serif",
++    headingStyle: "uppercase tracking-[0.12em]",
++    buttonRadius: "rounded-none",
++    cardRadius: "rounded-none",
++    sections: ["featured", "collections", "categories", "features", "new", "about", "trust", "faq"],
++  },
++};
++
++export const DEFAULT_SITE_TEMPLATE: SiteTemplateId = "classic";
++
++export function isSiteTemplateId(v: unknown): v is SiteTemplateId {
++  return typeof v === "string" && (SITE_TEMPLATE_IDS as readonly string[]).includes(v);
++}
++
++/** Resolve a stored value (possibly null or from an older/newer build) to a template. */
++export function resolveSiteTemplate(raw: string | null | undefined): SiteTemplate {
++  return SITE_TEMPLATES[isSiteTemplateId(raw) ? raw : DEFAULT_SITE_TEMPLATE];
++}
+diff --git a/src/lib/store-site.ts b/src/lib/store-site.ts
+new file mode 100644
+index 0000000..1299c40
+--- /dev/null
++++ b/src/lib/store-site.ts
+@@ -0,0 +1,298 @@
++/**
++ * Data layer for the seller "website" pages (/<handle>, /<handle>/shop,
++ * /about, /contact and the /store/<sellerId>/... equivalents).
++ *
++ * It wraps the already-cached `getSeller` loader and returns ONLY the fields
++ * a public storefront needs. The raw Seller row also holds private data
++ * (walletBalance, gstin, userId, ...) which must never be serialised into a
++ * page any visitor can open, so everything the new pages render goes through
++ * `toPublicSite` below.
++ */
++import { notFound, permanentRedirect } from "next/navigation";
++import { getSeller } from "@/lib/store-view";
++import { resolveHandle } from "@/lib/store-handle-db";
++import { storeUrlFor } from "@/lib/store-url";
++import { parseStoreColor } from "@/lib/store-color";
++import { resolveSiteTemplate, type SiteTemplate } from "@/lib/site-templates";
++import { resolveIndustry, type IndustryPreset, type TrustItem } from "@/lib/site-industries";
++import {
++  parseSiteConfig,
++  orderSections,
++  HEADING_FONT_CLASS,
++  BUTTON_SHAPE_CLASS,
++  type SiteConfig,
++} from "@/lib/site-config";
++
++export type SiteSection = "home" | "shop" | "about" | "contact";
++
++export interface SiteProduct {
++  id: string;
++  productId: string;
++  name: string;
++  description: string | null;
++  price: number;
++  comparePrice: number | null;
++  images: string[];
++  rating: number;
++  reviewCount: number;
++  stock: number;
++  isFeatured: boolean;
++  salesCount: number;
++  createdAt: Date;
++  categoryName: string | null;
++  condition: string | null;
++  cardDesign: string | null;
++  cardFont: string | null;
++  cardDisplayText: string | null;
++  cardBorderColor: string | null;
++  cardImagePosition: string | null;
++  cardImageAutoSlide: boolean;
++  showVariantsOnCard: boolean;
++  variants: Array<{ id: string; name: string; value: string; price: number | null; stock: number }>;
++}
++
++export interface SiteContent {
++  heroHeadline: string;
++  heroSubtext: string;
++  heroCtaText: string;
++  heroImage: string | null;
++  trust: TrustItem[];
++  features: Array<{ title: string; text: string }>;
++  faq: Array<{ q: string; a: string }>;
++  aboutStory: string | null;
++  footerNote: string | null;
++  announcement: { text: string; link: string | null } | null;
++  social: Array<{ key: "instagram" | "facebook" | "youtube" | "website"; url: string }>;
++}
++
++export interface SiteData {
++  /** Internal DB id — used only server-side; never rendered. */
++  sellerId: string;
++  storeName: string;
++  description: string | null;
++  logo: string | null;
++  banner: string | null;
++  isVerified: boolean;
++  /** Effective design tokens: template, plus the seller's font / button / section overrides. */
++  template: SiteTemplate;
++  industry: IndustryPreset;
++  /** Resolved copy and content, with industry defaults filled in. */
++  content: SiteContent;
++  /** Set when the seller paused the store; every page shows the closed screen. */
++  paused: { message: string | null } | null;
++  /** Path prefix for every link on the site: "/pickles_02" or "/store/ABC". */
++  basePath: string;
++  colorPrimary: string;
++  colorSecondary: string;
++  rating: number;
++  totalRatings: number;
++  totalSales: number;
++  productCount: number;
++  createdAt: Date;
++  isLocalStore: boolean;
++  storeAddress: string | null;
++  pickupHours: string | null;
++  /** Digits only (may include country code). Same number the store's Contact button already exposes. */
++  contactPhone: string | null;
++  highlights: string[];
++  products: SiteProduct[];
++  categories: Array<{ name: string; count: number; image: string | null }>;
++  collections: Array<{
++    id: string;
++    name: string;
++    image: string | null;
++    productIds: string[];
++    filterTag: string;
++  }>;
++}
++
++const FALLBACK_PRIMARY = "#111827";
++
++function darken(hex: string, factor = 0.72): string {
++  const ch = (i: number) =>
++    Math.floor(parseInt(hex.slice(i, i + 2), 16) * factor)
++      .toString(16)
++      .padStart(2, "0");
++  return `#${ch(1)}${ch(3)}${ch(5)}`;
++}
++
++type LoadedSeller = NonNullable<Awaited<ReturnType<typeof getSeller>>>;
++
++function toPublicSite(data: LoadedSeller): SiteData {
++  const { collections, ...seller } = data;
++  const industry = resolveIndustry(seller.businessType);
++  const config: SiteConfig = parseSiteConfig(seller.siteConfig);
++
++  // Accent: the seller's Page Colour, else their business type's default.
++  const parsed = parseStoreColor(seller.storeColor) ?? parseStoreColor(industry.accent);
++  const primary = parsed?.primary ?? FALLBACK_PRIMARY;
++
++  // Template: the seller's pick, else their business type's default; then
++  // the seller's own overrides on top.
++  const baseTemplate = resolveSiteTemplate(seller.siteTemplate || industry.template);
++  const template: SiteTemplate = {
++    ...baseTemplate,
++    headingFont:
++      config.headingFont && config.headingFont !== "default"
++        ? HEADING_FONT_CLASS[config.headingFont]
++        : baseTemplate.headingFont,
++    buttonRadius:
++      config.buttonShape && config.buttonShape !== "default"
++        ? BUTTON_SHAPE_CLASS[config.buttonShape]
++        : baseTemplate.buttonRadius,
++    sections: orderSections(baseTemplate.sections, config),
++  };
++
++  const description = (seller.description ?? "").trim();
++  const firstSentence = description ? description.split(/(?<=[.!?])\s/)[0] : "";
++  const content: SiteContent = {
++    heroHeadline: config.heroHeadline?.trim() || seller.storeName,
++    heroSubtext:
++      config.heroSubtext?.trim() ||
++      (firstSentence
++        ? firstSentence.length > 140
++          ? `${firstSentence.slice(0, 137)}…`
++          : firstSentence
++        : industry.copy.tagline(seller.storeName)),
++    heroCtaText: config.heroCtaText?.trim() || industry.copy.ctaLabel,
++    heroImage: config.heroImage || seller.banner || null,
++    trust: industry.trust,
++    features: config.features ?? [],
++    faq: config.faq ?? [],
++    aboutStory: config.aboutStory?.trim() || description || null,
++    footerNote: config.footerNote?.trim() || null,
++    announcement:
++      config.announcement?.enabled && config.announcement.text.trim()
++        ? { text: config.announcement.text.trim(), link: config.announcement.link?.trim() || null }
++        : null,
++    social: (["instagram", "facebook", "youtube", "website"] as const).flatMap((key) => {
++      const url = config.social?.[key];
++      return url ? [{ key, url }] : [];
++    }),
++  };
++
++  const products: SiteProduct[] = seller.products.map((p) => ({
++    id: p.id,
++    productId: p.productId,
++    name: p.name,
++    description: p.description ?? null,
++    price: p.price,
++    comparePrice: p.comparePrice ?? null,
++    images: p.images,
++    rating: p.rating,
++    reviewCount: p.reviewCount,
++    stock: p.stock,
++    isFeatured: p.isFeatured,
++    salesCount: p.salesCount,
++    createdAt: p.createdAt,
++    categoryName: p.category?.name ?? null,
++    condition: p.condition ?? null,
++    cardDesign: p.cardDesign ?? null,
++    cardFont: p.cardFont ?? null,
++    cardDisplayText: p.cardDisplayText ?? null,
++    cardBorderColor: p.cardBorderColor ?? null,
++    cardImagePosition: p.cardImagePosition ?? null,
++    cardImageAutoSlide: p.cardImageAutoSlide ?? false,
++    showVariantsOnCard: p.showVariantsOnCard ?? true,
++    variants: p.variants.map((v) => ({
++      id: v.id,
++      name: v.name,
++      value: v.value,
++      price: v.price ?? null,
++      stock: v.stock,
++    })),
++  }));
++
++  // Category tiles: name, product count, and the first product photo in it.
++  const byCat = new Map<string, { count: number; image: string | null }>();
++  for (const p of products) {
++    if (!p.categoryName) continue;
++    const cur = byCat.get(p.categoryName) ?? { count: 0, image: null };
++    cur.count += 1;
++    if (!cur.image && p.images[0]) cur.image = p.images[0];
++    byCat.set(p.categoryName, cur);
++  }
++
++  return {
++    sellerId: seller.sellerId,
++    storeName: seller.storeName,
++    description: seller.description ?? null,
++    logo: seller.logo ?? null,
++    banner: seller.banner ?? null,
++    isVerified: seller.isVerified,
++    template,
++    industry,
++    content,
++    paused: seller.storePaused ? { message: seller.storePausedMsg?.trim() || null } : null,
++    basePath: storeUrlFor(seller),
++    colorPrimary: primary,
++    colorSecondary: parsed?.secondary ?? darken(primary),
++    rating: seller.rating,
++    totalRatings: seller.totalRatings,
++    totalSales: seller.totalSales,
++    productCount: products.length,
++    createdAt: seller.createdAt,
++    isLocalStore: seller.isLocalStore,
++    storeAddress: seller.storeAddress ?? null,
++    pickupHours: seller.pickupHours ?? null,
++    contactPhone: seller.user?.phone?.replace(/\D/g, "") || null,
++    highlights: (seller.highlights ?? []).filter(Boolean),
++    products,
++    categories: Array.from(byCat, ([name, v]) => ({ name, ...v })).sort(
++      (a, b) => b.count - a.count
++    ),
++    collections: collections.map((c) => {
++      let ids: string[] = [];
++      try {
++        ids = JSON.parse(c.productIds || "[]");
++      } catch {
++        ids = [];
++      }
++      return { id: c.id, name: c.name, image: c.image, productIds: ids, filterTag: c.filterTag };
++    }),
++  };
++}
++
++/** Load public site data by internal sellerId, or 404. */
++export async function loadSite(sellerId: string): Promise<SiteData> {
++  let data;
++  try {
++    data = await getSeller(sellerId);
++  } catch {
++    notFound();
++  }
++  if (!data) notFound();
++  return toPublicSite(data);
++}
++
++/**
++ * Resolve the `[handle]` URL segment to a sellerId. Retired handles redirect
++ * (permanently) to the current handle, keeping the same sub-page.
++ */
++export async function sellerIdForHandle(handle: string, subPath = ""): Promise<string> {
++  const resolved = await resolveHandle(handle);
++  if (resolved.kind === "unknown") notFound();
++  if (resolved.kind === "retired") {
++    permanentRedirect(
++      resolved.currentHandle
++        ? `/${resolved.currentHandle}${subPath}`
++        : `/store/${resolved.sellerId}${subPath}`
++    );
++  }
++  return resolved.sellerId;
++}
++
++/** Products shown on the Home page, best first. */
++export function featuredProducts(site: SiteData, limit = 8): SiteProduct[] {
++  const featured = site.products.filter((p) => p.isFeatured);
++  const rest = site.products
++    .filter((p) => !p.isFeatured)
++    .sort((a, b) => b.salesCount - a.salesCount);
++  return [...featured, ...rest].slice(0, limit);
++}
++
++export function newArrivals(site: SiteData, limit = 8): SiteProduct[] {
++  return [...site.products]
++    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
++    .slice(0, limit);
++}
+diff --git a/src/lib/store-view.tsx b/src/lib/store-view.tsx
+index 0e0e45f..1594d89 100644
+--- a/src/lib/store-view.tsx
++++ b/src/lib/store-view.tsx
+@@ -178,7 +178,7 @@ export async function buildStoreMetadata(sellerId: string): Promise<Metadata> {
+   };
+ }
+ 
+-function calcBadges(seller: {
++export function calcBadges(seller: {
+   totalSales: number;
+   rating: number;
+   _count: { products: number };
+diff --git a/src/lib/validations.ts b/src/lib/validations.ts
+index 3b3007d..56c1b23 100644
+--- a/src/lib/validations.ts
++++ b/src/lib/validations.ts
+@@ -1,5 +1,8 @@
+ import { z } from "zod";
+ import { normalizeHandle, validateHandle } from "@/lib/store-handle";
++import { SITE_TEMPLATE_IDS } from "@/lib/site-templates";
++import { BUSINESS_TYPES } from "@/lib/site-industries";
++import { siteConfigSchema } from "@/lib/site-config";
+ 
+ // Standard Indian GSTIN format: 2-digit state code + 10-char PAN +
+ // 1-digit entity number + 'Z' (fixed) + 1 alphanumeric checksum.
+@@ -121,6 +124,12 @@ export const sellerProfileSchema = z.object({
+   // behind the product grid. Empty string (or omitted) means "auto" — a
+   // low-opacity tint of the banner colour, computed at render time.
+   productBgColor: z.string().regex(/^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?$/, "Must be a valid hex color or hex,hex gradient pair").optional().or(z.literal("")),
++  // Website template (see lib/site-templates.ts). Empty string resets to the default (Classic).
++  siteTemplate: z.enum(SITE_TEMPLATE_IDS).optional().or(z.literal("")),
++  // What the seller sells — picks their default website template and wording.
++  businessType: z.enum(BUSINESS_TYPES).optional(),
++  // Website customisation (hero text, sections, FAQ, social links, ...).
++  siteConfig: siteConfigSchema.optional(),
+   storePaused: z.boolean().optional(),
+   storePausedMsg: z.string().max(120).optional(),
+   quickTags: z.array(z.string().max(40)).max(20).optional(),
