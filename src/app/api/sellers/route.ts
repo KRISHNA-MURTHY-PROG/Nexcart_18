@@ -111,6 +111,8 @@ export async function POST(req: NextRequest) {
           sellerId,
           storeName: stripHtml(parsed.data.storeName),
           storeHandle: requestedHandle,
+          // Decides the store's default website template and wording.
+          businessType: parsed.data.businessType ?? null,
           description: parsed.data.description ? stripHtml(parsed.data.description) : null,
           gstin: parsed.data.gstin ? parsed.data.gstin.trim().toUpperCase() : null,
           status: "PENDING",

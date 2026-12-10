@@ -23,6 +23,7 @@ import {
   GalleryHorizontal,
   Palette,
   Wand2,
+  Globe,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCallback, useState, type ComponentType } from "react";
@@ -54,6 +55,7 @@ const NAV_ITEMS: NavItem[] = [
   // render loop below instead of hardcoded here, same as every other entry.
   { href: "/store", label: "My Store", icon: Store, dynamic: true },
   { href: "/dashboard/products", label: "Products", icon: Package },
+  { href: "/dashboard/website", label: "Website", icon: Globe },
   { href: "/dashboard/design", label: "Edit design", icon: Palette },
   { href: "/dashboard/scrolling-design", label: "Scrolling Design", icon: Wand2 },
   { href: "/dashboard/orders", label: "Orders", icon: ShoppingBag },

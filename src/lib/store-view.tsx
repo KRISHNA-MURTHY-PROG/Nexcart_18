@@ -178,7 +178,7 @@ export async function buildStoreMetadata(sellerId: string): Promise<Metadata> {
   };
 }
 
-function calcBadges(seller: {
+export function calcBadges(seller: {
   totalSales: number;
   rating: number;
   _count: { products: number };

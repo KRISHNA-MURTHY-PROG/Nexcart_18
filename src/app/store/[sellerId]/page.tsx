@@ -1,6 +1,8 @@
 import { permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
-import { getSeller, buildStoreMetadata, StoreView } from "@/lib/store-view";
+import { getSeller, buildStoreMetadata } from "@/lib/store-view";
+import { loadSite } from "@/lib/store-site";
+import { StoreSiteHome } from "@/components/store-site/pages";
 
 export const revalidate = 60;
 
@@ -28,5 +30,6 @@ export default async function StorePage({ params }: Props) {
     permanentRedirect(`/${seller.storeHandle}`);
   }
 
-  return <StoreView sellerId={params.sellerId} />;
+  const site = await loadSite(params.sellerId);
+  return <StoreSiteHome site={site} />;
 }

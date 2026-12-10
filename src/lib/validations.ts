@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { normalizeHandle, validateHandle } from "@/lib/store-handle";
+import { SITE_TEMPLATE_IDS } from "@/lib/site-templates";
+import { BUSINESS_TYPES } from "@/lib/site-industries";
+import { siteConfigSchema } from "@/lib/site-config";
 
 // Standard Indian GSTIN format: 2-digit state code + 10-char PAN +
 // 1-digit entity number + 'Z' (fixed) + 1 alphanumeric checksum.
@@ -121,6 +124,12 @@ export const sellerProfileSchema = z.object({
   // behind the product grid. Empty string (or omitted) means "auto" — a
   // low-opacity tint of the banner colour, computed at render time.
   productBgColor: z.string().regex(/^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?$/, "Must be a valid hex color or hex,hex gradient pair").optional().or(z.literal("")),
+  // Website template (see lib/site-templates.ts). Empty string resets to the default (Classic).
+  siteTemplate: z.enum(SITE_TEMPLATE_IDS).optional().or(z.literal("")),
+  // What the seller sells — picks their default website template and wording.
+  businessType: z.enum(BUSINESS_TYPES).optional(),
+  // Website customisation (hero text, sections, FAQ, social links, ...).
+  siteConfig: siteConfigSchema.optional(),
   storePaused: z.boolean().optional(),
   storePausedMsg: z.string().max(120).optional(),
   quickTags: z.array(z.string().max(40)).max(20).optional(),

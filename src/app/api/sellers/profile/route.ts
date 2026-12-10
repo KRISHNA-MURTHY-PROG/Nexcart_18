@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getVerifiedUid } from "@/lib/auth";
@@ -66,6 +67,9 @@ export async function GET(req: NextRequest) {
       scrollingDesign: user.seller.scrollingDesign,
       storeColor: user.seller.storeColor,
       productBgColor: user.seller.productBgColor,
+      siteTemplate: user.seller.siteTemplate,
+      businessType: user.seller.businessType,
+      siteConfig: user.seller.siteConfig,
       storePaused: user.seller.storePaused,
       storePausedMsg: user.seller.storePausedMsg,
     },
@@ -119,7 +123,7 @@ export async function PATCH(req: NextRequest) {
   // which parks the previous handle in StoreHandleHistory inside a transaction
   // so already-shared links and printed QR codes keep redirecting. Writing it
   // via a plain update here would silently break every old link.
-  const { gstin: _gstin, state: _state, storeHandle, ...restData } = safeData;
+  const { gstin: _gstin, state: _state, storeHandle, siteTemplate, siteConfig, ...restData } = safeData;
 
   if (typeof storeHandle === "string" && storeHandle) {
     const result = await setSellerHandle(user.seller.id, storeHandle);
@@ -132,6 +136,9 @@ export async function PATCH(req: NextRequest) {
     where: { id: user.seller.id },
     data: {
       ...restData,
+      // "" resets to the default template (stored as NULL).
+      ...(siteTemplate !== undefined && { siteTemplate: siteTemplate || null }),
+      ...(siteConfig !== undefined && { siteConfig: siteConfig as Prisma.InputJsonValue }),
       ...(gstinUpdate !== undefined && { gstin: gstinUpdate }),
       ...(stateUpdate !== undefined && { state: stateUpdate }),
     },

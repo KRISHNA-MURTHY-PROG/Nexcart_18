@@ -1,7 +1,7 @@
-import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
-import { buildStoreMetadata, StoreView } from "@/lib/store-view";
-import { resolveHandle } from "@/lib/store-handle-db";
+import { buildStoreMetadata } from "@/lib/store-view";
+import { loadSite, sellerIdForHandle } from "@/lib/store-site";
+import { StoreSiteHome } from "@/components/store-site/pages";
 
 export const revalidate = 60;
 
@@ -10,38 +10,22 @@ interface Props {
 }
 
 /**
- * Vanity storefront URL — nexcart.com/pickles_02
+ * Vanity storefront URL — nexcart.com/pickles_02 — now the seller's website
+ * home page. Sub-pages live in ./shop, ./about and ./contact.
  *
  * ROUTING NOTE: this is a catch-all at the ROOT of the site, so it receives
- * every top-level path that does not match a real route. Next.js resolves
- * static segments before dynamic ones, so /cart, /search, /admin and friends
- * still win — which is exactly why RESERVED_HANDLES in `lib/store-handle.ts`
- * exists: a seller who managed to claim "cart" would own a store that is
- * permanently unreachable, with nothing in the logs to explain it.
- *
- * Consequence to be aware of: unmatched URLs (including genuine 404s such as
- * the not-yet-built /careers) now cost a handle lookup before rendering
- * not-found. `resolveHandle` rejects anything that cannot be a valid handle
- * without querying, which keeps bot and junk traffic cheap.
+ * every top-level path that does not match a real route. Static segments win
+ * over dynamic ones, which is why RESERVED_HANDLES in `lib/store-handle.ts`
+ * exists (a handle like "cart" would otherwise be unreachable). Retired
+ * handles redirect permanently to the current one.
  */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const resolved = await resolveHandle(params.handle);
-  if (resolved.kind === "unknown") return { title: "Store Not Found" };
-  return buildStoreMetadata(resolved.sellerId);
+  const sellerId = await sellerIdForHandle(params.handle);
+  return buildStoreMetadata(sellerId);
 }
 
 export default async function StoreHandlePage({ params }: Props) {
-  const resolved = await resolveHandle(params.handle);
-
-  if (resolved.kind === "unknown") notFound();
-
-  // Handle was renamed. Send shoppers to the current one so previously shared
-  // links and printed QR codes keep working instead of dead-ending.
-  if (resolved.kind === "retired") {
-    permanentRedirect(
-      resolved.currentHandle ? `/${resolved.currentHandle}` : `/store/${resolved.sellerId}`
-    );
-  }
-
-  return <StoreView sellerId={resolved.sellerId} />;
+  const sellerId = await sellerIdForHandle(params.handle);
+  const site = await loadSite(sellerId);
+  return <StoreSiteHome site={site} />;
 }

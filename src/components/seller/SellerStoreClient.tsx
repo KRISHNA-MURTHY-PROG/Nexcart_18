@@ -164,6 +164,14 @@ interface SellerStoreClientProps {
   badges?: string[];
   categories: string[];
   collections?: StoreCollection[];
+  /** Pre-select a category tab (used by /shop?category=...). */
+  initialCategory?: string;
+  /**
+   * Rendered inside the seller-website shell (components/store-site): the
+   * shell already provides the store name, logo and navigation, so the large
+   * banner is skipped and the sticky bars sit below the shell's 64px header.
+   */
+  embedded?: boolean;
 }
 
 const SORT_LABELS: Record<SortKey, string> = {
@@ -550,7 +558,9 @@ function GalleryCard({ product, sellerId, sellerName }: {
   );
 }
 
-export function SellerStoreClient({ seller, categories, collections = [], badges = [] }: SellerStoreClientProps) {
+export function SellerStoreClient({ seller, categories, collections = [], badges = [], initialCategory, embedded = false }: SellerStoreClientProps) {
+  // Height of the sticky website header above us (h-16) when embedded.
+  const stickyTop = embedded ? 64 : 0;
   const router = useRouter();
   // Live cross-device sync: if this seller's row changes anywhere (another
   // tab, another device, the seller dashboard), this page refreshes itself
@@ -559,7 +569,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
   useSellerRealtimeSync(seller.id);
   const { user: authUser } = useAuthContext();
   const isOwner = !!authUser && authUser.uid === seller.user?.firebaseUid;
-  const [activeCategory, setActiveCategory] = useState("All");
+  const [activeCategory, setActiveCategory] = useState(initialCategory ?? "All");
   const [sort, setSort] = useState<SortKey>("popular");
   const [sortOpen, setSortOpen] = useState(false);
   const [followed, setFollowed] = useState(false);
@@ -1019,7 +1029,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
       if (!el) return;
       const filterBarH = productsRef.current?.offsetHeight ?? 0;
       const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
-      const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
+      const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
       window.scrollTo({ top, behavior: "smooth" });
     }, delay);
   };
@@ -1063,12 +1073,12 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
       // moment to key off. Falls back to the collections row (same flush-check)
       // if the strip is dismissed/absent, then to the search bar's own stuck
       // state if there's no collections row either.
-      const searchBarHeight = productsRef.current?.offsetHeight ?? 0;
+      const searchBarHeight = (productsRef.current?.offsetHeight ?? 0) + stickyTop;
       const pastActivationPoint = announcementStripRef.current
         ? announcementStripRef.current.getBoundingClientRect().top <= searchBarHeight
         : collectionBarRef.current
         ? collectionBarRef.current.getBoundingClientRect().top <= searchBarHeight
-        : (productsRef.current?.getBoundingClientRect().top ?? 1) <= 0;
+        : (productsRef.current?.getBoundingClientRect().top ?? 1) <= stickyTop;
       if (!pastActivationPoint) {
         if (scrollIdleTimerRef.current) {
           clearTimeout(scrollIdleTimerRef.current);
@@ -2234,6 +2244,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
           colour in Settings — it must render the real two-tone gradient
           (bannerColor -> bannerColor2), not just the flat primary colour,
           or a chosen gradient preset would visually collapse to a solid. */}
+      {!embedded && (
       <div className="relative w-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${bannerColor}, ${bannerColor2})` }}>
         {/* Shimmer sweep animation */}
         <style>{`
@@ -2929,13 +2940,16 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
 
         </div>
       </div>
+      )}
 
 
       {/* ── STICKY FILTER BAR ── */}
       <div
         ref={productsRef}
-        className="sticky top-0 z-40 shadow-lg"
+        className="sticky z-40 shadow-lg"
         style={{
+          top: stickyTop,
+          zIndex: embedded ? 30 : 40,
           background: `linear-gradient(135deg, ${bannerColor}, ${bannerColor2})`,
           boxShadow: `0 4px 32px ${hexToRgba(bannerColor, 0.45)}`,
           transform: headerHidden ? "translateY(-100%)" : "translateY(0)",
@@ -3217,7 +3231,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
                           if (!el) return;
                           const filterBarH = productsRef.current?.offsetHeight ?? 0;
                           const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
-                          const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
+                          const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
                           window.scrollTo({ top, behavior: "smooth" });
                         }, 60);
                       }}
@@ -3353,7 +3367,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
                     if (!el) return;
                     const filterBarH = productsRef.current?.offsetHeight ?? 0;
                     const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
-                    const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
+                    const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
                     window.scrollTo({ top, behavior: "smooth" });
                   }, 60);
                 }}
@@ -3547,7 +3561,8 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
           ref={collectionBarRef}
           className="sticky z-30 border-b border-border/40"
           style={{
-            top: stickyHeaderHeight,
+            top: stickyHeaderHeight + stickyTop,
+            zIndex: embedded ? 20 : undefined,
             backgroundColor: "rgba(255,255,255,0.15)",
             backdropFilter: "blur(18px)",
             WebkitBackdropFilter: "blur(18px)",
@@ -3595,7 +3610,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
                     if (!el) return;
                     const filterBarH = productsRef.current?.offsetHeight ?? 0;
                     const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
-                    const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
+                    const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
                     window.scrollTo({ top, behavior: "smooth" });
                   }, 60);
                 };
@@ -3652,7 +3667,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
                           if (!el) return;
                           const filterBarH = productsRef.current?.offsetHeight ?? 0;
                           const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
-                          const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
+                          const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
                           window.scrollTo({ top, behavior: "smooth" });
                         }, 60);
                       }
@@ -3741,7 +3756,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
                         if (!el) return;
                         const filterBarH = productsRef.current?.offsetHeight ?? 0;
                         const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
-                        const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
+                        const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
                         window.scrollTo({ top, behavior: "smooth" });
                       }, 250);
                     }}
@@ -3790,7 +3805,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
                           if (!el) return;
                           const filterBarH = productsRef.current?.offsetHeight ?? 0;
                           const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
-                          const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
+                          const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
                           window.scrollTo({ top, behavior: "smooth" });
                         }, 250);
                       }
@@ -4040,7 +4055,7 @@ export function SellerStoreClient({ seller, categories, collections = [], badges
                           if (!el) return;
                           const filterBarH = productsRef.current?.offsetHeight ?? 0;
                           const collectionsBarH = collectionBarRef.current?.offsetHeight ?? 0;
-                          const top = el.getBoundingClientRect().top + window.scrollY - filterBarH - collectionsBarH - 8;
+                          const top = el.getBoundingClientRect().top + window.scrollY - stickyTop - filterBarH - collectionsBarH - 8;
                           window.scrollTo({ top, behavior: "smooth" });
                         }, 60);
                       }}

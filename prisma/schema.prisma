@@ -208,6 +208,9 @@ model Seller {
   // colour, computed at render time; a value here (same hex/gradient format
   // as storeColor) renders as-is, full strength, instead of that auto tint.
   productBgColor       String?
+  siteTemplate         String?
+  businessType         String?
+  siteConfig           Json?
   storePaused          Boolean  @default(false)
   storePausedMsg       String?
   collections          StoreCollection[]

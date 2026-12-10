@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { BUSINESS_TYPES, INDUSTRIES, type BusinessType } from "@/lib/site-industries";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -45,6 +46,9 @@ export default function BecomeSeller() {
   });
 
   const descValue = watch("description") ?? "";
+
+  // What the seller sells — picks the default website template and wording.
+  const [businessType, setBusinessType] = useState<BusinessType>("general");
 
   // Handle lives outside react-hook-form because StoreHandleField owns its own
   // async availability state.
@@ -95,7 +99,7 @@ export default function BecomeSeller() {
       const res = await fetch("/api/sellers", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${currentUser.uid}` },
-        body: JSON.stringify({ storeName: data.storeName.trim(), storeHandle: storeHandle.trim() || undefined, description: data.description?.trim(), gstin: data.gstin?.trim() ? data.gstin.trim().toUpperCase() : undefined, email: currentUser.email, name: currentUser.displayName }),
+        body: JSON.stringify({ storeName: data.storeName.trim(), storeHandle: storeHandle.trim() || undefined, businessType, description: data.description?.trim(), gstin: data.gstin?.trim() ? data.gstin.trim().toUpperCase() : undefined, email: currentUser.email, name: currentUser.displayName }),
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || "Failed to register store");
@@ -194,6 +198,24 @@ export default function BecomeSeller() {
                 onValidityChange={setHandleValid}
                 helpText={HANDLE_HELP}
               />
+
+              {/* Business type — decides the look of the store's website */}
+              <div className="space-y-1.5">
+                <label htmlFor="businessType" className="text-[13px] font-medium">What do you sell?</label>
+                <select
+                  id="businessType"
+                  value={businessType}
+                  onChange={(e) => setBusinessType(e.target.value as BusinessType)}
+                  className="w-full rounded-[8px] border border-input bg-background px-3 py-2.5 text-[13px] outline-none focus:ring-2 focus:ring-ring transition-colors"
+                >
+                  {BUSINESS_TYPES.map((id) => (
+                    <option key={id} value={id}>{INDUSTRIES[id].label} — {INDUSTRIES[id].examples}</option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-muted-foreground/70">
+                  We&apos;ll set up a website that suits your business. You can change the design and every detail later.
+                </p>
+              </div>
 
               {/* Store Description */}
               <div className="space-y-1.5">

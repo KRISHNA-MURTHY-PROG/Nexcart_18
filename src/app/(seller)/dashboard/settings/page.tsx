@@ -650,6 +650,21 @@ export default function SellerSettingsPage() {
             </Button>
           </form>
 
+          {/* ── Website ── */}
+          <div className="mt-6 max-w-3xl rounded-xl border border-border/50 p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-medium flex items-center gap-2">
+                <LayoutGrid className="h-4 w-4" /> Your website
+              </h2>
+              <p className="text-xs text-muted-foreground mt-1">
+                Choose your business type and website template, and customise the text, sections, FAQ and social links.
+              </p>
+            </div>
+            <Link href="/dashboard/website" className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted">
+              Customise website
+            </Link>
+          </div>
+
           {/* ── Page Colour ── */}
           <div className="mt-6 max-w-3xl rounded-xl border border-border/50 p-5 space-y-6">
             <div>
